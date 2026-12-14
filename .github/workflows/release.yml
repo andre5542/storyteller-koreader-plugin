@@ -1,11 +1,19 @@
 name: Release
 
-# Push a tag like v1.2.0 to publish a release with the plugin zip attached.
+# Push a tag like v1.2.0, or publish a release with a new v1.2.0 tag from
+# GitHub's Releases page, and this attaches the plugin zip to that release.
 # The plugin's "Check for updates" menu downloads that zip.
+# If the tag already exists and no zip was attached (for example, Actions
+# were off at the time), run this workflow by hand with the tag name.
 on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, like v1.2.0"
+        required: true
 
 permissions:
   contents: write
@@ -13,8 +21,12 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
 
       - name: Check syntax
         run: |
@@ -23,7 +35,7 @@ jobs:
 
       - name: Build the plugin zip
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${TAG#v}"
           mkdir -p dist/storyteller.koplugin
           cp *.lua LICENSE NOTICE README.md dist/storyteller.koplugin/
           # The version shown in KOReader and compared by the updater comes from the tag.
@@ -35,6 +47,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          gh release create "$GITHUB_REF_NAME" "dist/storyteller.koplugin-${version}.zip" \
-            --title "$GITHUB_REF_NAME" --generate-notes
+          version="${TAG#v}"
+          zip="dist/storyteller.koplugin-${version}.zip"
+          # A release made on the Releases page already exists: attach the zip to it.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$zip" --clobber
+          else
+            gh release create "$TAG" "$zip" --title "$TAG" --generate-notes
+          fi
