@@ -482,6 +482,9 @@ local function parseXPointer(xpointer)
     if type(xpointer) ~= "string" then
         return nil
     end
+    -- Newer KOReader builds (DOM version 20260812 and later) write every
+    -- step with an index, as in "/body[1]/DocFragment[8]/body[1]/p[39]".
+    xpointer = xpointer:gsub("^/body%[1%]/", "/body/"):gsub("^(/body/DocFragment[^/]*)/body%[1%]", "%1/body")
     local n, path = xpointer:match("^/body/DocFragment%[(%d+)%]/body/?(.*)$")
     if not n then
         path = xpointer:match("^/body/DocFragment/body/?(.*)$")
