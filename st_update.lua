@@ -125,7 +125,13 @@ function Update:fetchLatest(config)
     socketutil:set_timeout(socketutil.LARGE_BLOCK_TIMEOUT, socketutil.LARGE_TOTAL_TIMEOUT)
     local result = get(string.format("%s/repos/%s/releases/latest", self:apiBase(config), repo))
     socketutil:reset_timeout()
-    if not result.ok then return result end
+    if not result.ok then
+        -- GitHub answers 404 here when the repository has no published release yet.
+        if result.kind == "http_error" and result.status == 404 then
+            return { ok = false, kind = "no_release" }
+        end
+        return result
+    end
     local ok, release = pcall(rapidjson.decode, result.body)
     if not ok or type(release) ~= "table" then return { ok = false, kind = "bad_response" } end
     local asset = pickAsset(release)

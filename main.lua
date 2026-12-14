@@ -187,6 +187,7 @@ end
 
 local UPDATE_ERRORS = {
     no_repo = "No update source is set for this copy of the plugin yet.",
+    no_release = "No plugin release has been published yet.",
     no_asset = "The latest release has no plugin zip attached.",
     http_error = "GitHub did not answer the update check.",
     network_error = "Could not reach GitHub. Check the Wi-Fi connection.",
