@@ -18,6 +18,7 @@ local Downloader = require("st_downloader")
 local Log = require("st_log")
 local Sync = require("st_sync")
 local Models = require("st_models")
+local Update = require("st_update")
 
 local Storyteller = WidgetContainer:extend{
     name = "storyteller",
@@ -87,7 +88,9 @@ function Storyteller:getMenuItems()
                 callback = function()
                     self.auth:start()
                 end,
+                separator = true,
             },
+            self:updateMenuItem(),
         }
     end
     return {
@@ -150,8 +153,125 @@ function Storyteller:getMenuItems()
             callback = function()
                 self:confirmUnlink()
             end,
+            separator = true,
+        },
+        self:updateMenuItem(),
+    }
+end
+
+function Storyteller:updateMenuItem()
+    return {
+        text_func = function()
+            return string.format("Plugin updates (version %s)", Update:currentVersion())
+        end,
+        sub_item_table = {
+            {
+                text = _("Check for updates now"),
+                keep_menu_open = true,
+                callback = function()
+                    self:checkForUpdates(false)
+                end,
+            },
+            {
+                text = _("Check once a day on Wi-Fi"),
+                checked_func = function()
+                    return self.config:get("update_auto", false) == true
+                end,
+                callback = function()
+                    self.config:set("update_auto", not self.config:get("update_auto", false))
+                end,
+            },
         },
     }
+end
+
+local UPDATE_ERRORS = {
+    no_repo = "No update source is set for this copy of the plugin yet.",
+    no_release = "No plugin release has been published yet.",
+    no_asset = "The latest release has no plugin zip attached.",
+    http_error = "GitHub did not answer the update check.",
+    network_error = "Could not reach GitHub. Check the Wi-Fi connection.",
+    timeout = "The update check took too long. Try again later.",
+}
+
+function Storyteller:checkForUpdates(silent)
+    local Async = require("st_async")
+    local NetworkMgr = require("ui/network/manager")
+    local function run()
+        Async:run(self, "update_check", nil, function()
+            local close
+            if not silent then
+                local msg = InfoMessage:new{ text = _("Checking for plugin updates…") }
+                UIManager:show(msg)
+                close = Async:trackWidget(msg)
+            end
+            local latest = Async:await(function()
+                return Update:fetchLatest(self.config)
+            end, 60)
+            if close then close() end
+            self.config:set("update_last_check", os.time())
+            if not latest or not latest.ok then
+                if not silent then
+                    show(UPDATE_ERRORS[latest and latest.kind] or "The update check failed.")
+                end
+                return
+            end
+            local current = Update:currentVersion()
+            if not Update.isNewer(latest.tag, current) then
+                if not silent then
+                    show(string.format("The Storyteller plugin is up to date (version %s).", current))
+                end
+                return
+            end
+            UIManager:show(ConfirmBox:new{
+                text = string.format("Storyteller plugin %s is available. You have %s.\n\nUpdate now?",
+                    latest.tag, current),
+                ok_text = _("Update"),
+                ok_callback = function()
+                    self:installUpdate(latest)
+                end,
+            })
+        end)
+    end
+    if silent then
+        run()
+    else
+        NetworkMgr:runWhenOnline(run)
+    end
+end
+
+function Storyteller:installUpdate(latest)
+    local Async = require("st_async")
+    local DataStorage = require("datastorage")
+    Async:run(self, "update_install", nil, function()
+        local msg = InfoMessage:new{ text = _("Downloading the plugin update…") }
+        UIManager:show(msg)
+        local close = Async:trackWidget(msg)
+        local zip_path = DataStorage:getDataDir() .. "/storyteller-update.zip"
+        local result = Async:await(function()
+            return Update:download(latest.asset_url, zip_path, latest.asset_size)
+        end, 300)
+        close()
+        if not result or not result.ok then
+            os.remove(zip_path)
+            show(UPDATE_ERRORS[result and result.kind] or "The update download failed. Nothing was changed.")
+            return
+        end
+        local ok, err = Update:install(zip_path)
+        if not ok then
+            self.log:warn("update_install_failed", { reason = tostring(err) })
+            show("The update could not be installed, so the current version stays: " .. tostring(err))
+            return
+        end
+        self.log:info("update_installed", { version = latest.tag })
+        UIManager:show(ConfirmBox:new{
+            text = string.format("Updated to %s. Restart KOReader now to start using it?", latest.tag),
+            ok_text = _("Restart"),
+            ok_callback = function()
+                UIManager:restartKOReader()
+            end,
+        })
+    end)
 end
 
 function Storyteller:saveServerUrl(input, after)
@@ -303,6 +423,9 @@ end
 
 function Storyteller:onNetworkConnected()
     self.sync:onNetworkConnected()
+    if Update:shouldAutoCheck(self.config) then
+        self:checkForUpdates(true)
+    end
 end
 
 function Storyteller:onPageUpdate(page)

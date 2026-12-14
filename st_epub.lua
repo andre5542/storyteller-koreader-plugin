@@ -250,6 +250,9 @@ local function parseBodyTree(html)
                     index = countTextChild(parent),
                     start_offset = offset,
                     length = len,
+                    -- The reader engine drops whitespace-only text between
+                    -- block elements, so such a node can't be targeted.
+                    blank = decoded:match("^%s*$") ~= nil,
                 })
                 offset = offset + len
             end
@@ -428,9 +431,42 @@ local function pathForElement(node)
     return "/" .. table.concat(parts, "/")
 end
 
+-- The element next to a whitespace-only text node (the following one, else
+-- the preceding one), which the reader engine does have.
+local function elementBesideText(text_node)
+    local siblings = text_node.parent and text_node.parent.children or {}
+    local position
+    for i, child in ipairs(siblings) do
+        if child == text_node then
+            position = i
+            break
+        end
+    end
+    if not position then
+        return nil
+    end
+    for i = position + 1, #siblings do
+        if siblings[i].type == "element" then
+            return siblings[i]
+        end
+    end
+    for i = position - 1, 1, -1 do
+        if siblings[i].type == "element" then
+            return siblings[i]
+        end
+    end
+    return nil
+end
+
 local function offsetToXPath(root, offset)
     offset = Models.clamp(math.floor(offset or 0), 0, root.total_length or 0)
     local text_node = findTextAtOffset(root, offset)
+    if text_node and text_node.blank then
+        local element = elementBesideText(text_node)
+        if element then
+            return pathForElement(element)
+        end
+    end
     if text_node then
         local parent_path = pathForElement(text_node.parent)
         if parent_path == "/" then
@@ -446,6 +482,9 @@ local function parseXPointer(xpointer)
     if type(xpointer) ~= "string" then
         return nil
     end
+    -- Newer KOReader builds (DOM version 20260812 and later) write every
+    -- step with an index, as in "/body[1]/DocFragment[8]/body[1]/p[39]".
+    xpointer = xpointer:gsub("^/body%[1%]/", "/body/"):gsub("^(/body/DocFragment[^/]*)/body%[1%]", "%1/body")
     local n, path = xpointer:match("^/body/DocFragment%[(%d+)%]/body/?(.*)$")
     if not n then
         path = xpointer:match("^/body/DocFragment/body/?(.*)$")
@@ -459,6 +498,12 @@ local function parseXPointer(xpointer)
 end
 
 local function normalizeXPointer(document, xpointer)
+    -- crengine's XPath parser rejects a trailing "/" (an empty step), so
+    -- "/body/DocFragment[3]/body/" never resolves; "/body/DocFragment[3]/body"
+    -- is the chapter's start.
+    if type(xpointer) == "string" then
+        xpointer = xpointer:gsub("/+$", "")
+    end
     if document and document.getNormalizedXPointer then
         local ok, normalized = pcall(function()
             return document:getNormalizedXPointer(xpointer)
@@ -930,20 +975,49 @@ function Epub:locatorToXPointer(document, locator, validator)
         or (type(locator.href) == "string" and (locator.href:match("#(.+)$") or locator.href:match("%%23(.+)$")))
     if type(fragment) == "string" then fragment = percentDecode(fragment):gsub("^#", "") end
 
+    -- The text offsets and node counts come from this plugin's own HTML
+    -- parse, which can differ from the reader engine's DOM (whitespace,
+    -- entities, inline markup). When the exact target is rejected, step back
+    -- to the nearest spot the engine does have: the start of the same text
+    -- node, then the element that holds it.
+    local function relaxedCandidates(xpointer)
+        local candidates = {}
+        local base, offset = xpointer:match("^(.-)%.(%d+)$")
+        if base and tonumber(offset) and tonumber(offset) > 0 then
+            table.insert(candidates, base .. ".0")
+        end
+        -- Only the element holding the text: going further up (to a chapter
+        -- wrapper div) would land far from the spot, and later methods do
+        -- better than that.
+        local holder = (base or ""):match("^(/body/DocFragment%[%d+%]/body/.+)/text%(%)[^/]*$")
+        if holder then
+            table.insert(candidates, holder)
+        end
+        return candidates
+    end
+
+    -- Returns the xpointer to use (the exact one, or a relaxed one), or nil.
     local function acceptCandidate(attempt, xpointer)
         if not xpointer then
             attempt.resolved = false
-            return false
+            return nil
         end
         attempt.resolved = true
         attempt.target = xpointer
-        if type(validator) == "function" and not validator(xpointer) then
-            attempt.accepted = false
-            attempt.reason = "target_not_in_document"
-            return false
+        if type(validator) ~= "function" or validator(xpointer) then
+            attempt.accepted = true
+            return xpointer
         end
-        attempt.accepted = true
-        return true
+        attempt.reason = "target_not_in_document"
+        for _, candidate in ipairs(relaxedCandidates(xpointer)) do
+            if validator(candidate) then
+                attempt.accepted = true
+                attempt.relaxed_target = candidate
+                return candidate, true
+            end
+        end
+        attempt.accepted = false
+        return nil
     end
 
     if fragment then
@@ -954,9 +1028,10 @@ function Epub:locatorToXPointer(document, locator, validator)
         })
         local _, _, _, href_diagnostic = self:resolveHref(document, locator.href)
         attempts[#attempts].href_diagnostic = href_diagnostic
-        local xpointer = self:hrefFragmentToXPointer(document, locator.href, fragment)
-        if acceptCandidate(attempts[#attempts], xpointer) then
-            return xpointer, true, { method = "fragment", attempts = attempts }
+        local accepted, relaxed = acceptCandidate(attempts[#attempts],
+            self:hrefFragmentToXPointer(document, locator.href, fragment))
+        if accepted then
+            return accepted, not relaxed, { method = "fragment", attempts = attempts }
         end
         fragment_failed = true
     end
@@ -965,9 +1040,10 @@ function Epub:locatorToXPointer(document, locator, validator)
             method = "total_progression_after_fragment",
             total_progression = locations.totalProgression,
         })
-        local xpointer = self:totalProgressionToXPointer(document, locations.totalProgression)
-        if acceptCandidate(attempts[#attempts], xpointer) then
-            return xpointer, false, { method = "total_progression_after_fragment", attempts = attempts }
+        local accepted = acceptCandidate(attempts[#attempts],
+            self:totalProgressionToXPointer(document, locations.totalProgression))
+        if accepted then
+            return accepted, false, { method = "total_progression_after_fragment", attempts = attempts }
         end
     end
     if locations.progression ~= nil then
@@ -978,9 +1054,10 @@ function Epub:locatorToXPointer(document, locator, validator)
         })
         local _, _, _, href_diagnostic = self:resolveHref(document, locator.href)
         attempts[#attempts].href_diagnostic = href_diagnostic
-        local xpointer = self:hrefProgressionToXPointer(document, locator.href, locations.progression)
-        if acceptCandidate(attempts[#attempts], xpointer) then
-            return xpointer, true, { method = "progression", attempts = attempts }
+        local accepted, relaxed = acceptCandidate(attempts[#attempts],
+            self:hrefProgressionToXPointer(document, locator.href, locations.progression))
+        if accepted then
+            return accepted, not relaxed, { method = "progression", attempts = attempts }
         end
     end
     table.insert(attempts, {
@@ -989,18 +1066,19 @@ function Epub:locatorToXPointer(document, locator, validator)
     })
     local _, _, _, href_diagnostic = self:resolveHref(document, locator.href)
     attempts[#attempts].href_diagnostic = href_diagnostic
-    local xpointer = self:hrefStartToXPointer(document, locator.href)
-    if acceptCandidate(attempts[#attempts], xpointer) then
-        return xpointer, false, { method = "chapter_start", attempts = attempts }
+    local accepted = acceptCandidate(attempts[#attempts], self:hrefStartToXPointer(document, locator.href))
+    if accepted then
+        return accepted, false, { method = "chapter_start", attempts = attempts }
     end
     if locations.totalProgression ~= nil then
         table.insert(attempts, {
             method = "total_progression",
             total_progression = locations.totalProgression,
         })
-        xpointer = self:totalProgressionToXPointer(document, locations.totalProgression)
-        if acceptCandidate(attempts[#attempts], xpointer) then
-            return xpointer, false, { method = "total_progression", attempts = attempts }
+        accepted = acceptCandidate(attempts[#attempts],
+            self:totalProgressionToXPointer(document, locations.totalProgression))
+        if accepted then
+            return accepted, false, { method = "total_progression", attempts = attempts }
         end
     end
     return nil, false, { reason = "unresolved", attempts = attempts }

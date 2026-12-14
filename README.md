@@ -78,3 +78,11 @@ git apply /path/to/Storyteller-Koreader-Plugin/docs/simpleui-background-loading.
 ```
 
 With KOReader closed, copy the resulting `screens/sui_storyteller.lua` to the same location in the installed `simpleui.koplugin` folder. If the patch is already applied, no further change is needed. The adapter also works with older companion versions.
+
+## Updates from GitHub releases
+
+The Storyteller menu has **Plugin updates**: *Check for updates now* and *Check once a day on Wi-Fi*. The plugin asks GitHub for the latest release of the repository set in `st_update.lua` (`Update.REPO`, as `owner/name`), downloads the release's `storyteller.koplugin-*.zip`, keeps the old copy as `plugins/storyteller.koplugin.bak`, swaps the new copy in and offers to restart KOReader. The repository must be public.
+
+To publish a release, push a tag such as `v1.2.0`. The workflow in `.github/workflows/release.yml` builds the zip, writes the tag's version into `_meta.lua`, and attaches the zip to the release.
+
+To roll back by hand: delete `plugins/storyteller.koplugin` and rename `storyteller.koplugin.bak` back to `storyteller.koplugin`.
