@@ -1,0 +1,40 @@
+name: Release
+
+# Push a tag like v1.2.0 to publish a release with the plugin zip attached.
+# The plugin's "Check for updates" menu downloads that zip.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check syntax
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq luajit
+          for f in *.lua; do luajit -e "assert(loadfile('$f'))"; done
+
+      - name: Build the plugin zip
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p dist/storyteller.koplugin
+          cp *.lua LICENSE NOTICE README.md dist/storyteller.koplugin/
+          # The version shown in KOReader and compared by the updater comes from the tag.
+          sed -i -E "s/version = \"[^\"]*\"/version = \"${version}\"/" dist/storyteller.koplugin/_meta.lua
+          grep -q "version = \"${version}\"" dist/storyteller.koplugin/_meta.lua
+          (cd dist && zip -qr "storyteller.koplugin-${version}.zip" storyteller.koplugin)
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" "dist/storyteller.koplugin-${version}.zip" \
+            --title "$GITHUB_REF_NAME" --generate-notes
