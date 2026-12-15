@@ -236,7 +236,10 @@ function Model.outgoing(state, items_by_key, ctx)
                 local item = items_by_key[entry.key]
                 if item then
                     local place = ctx.describe(item) or {}
-                    doc.quote = nonEmpty(item.text)
+                    -- A bookmark's text is KOReader's label for it ("in
+                    -- <chapter>"), not a passage of the book: sending it as
+                    -- the quote would stop the server from placing it.
+                    if entry.kind ~= "bookmark" then doc.quote = nonEmpty(item.text) end
                     doc.note = nonEmpty(item.note)
                     doc.chapter = nonEmpty(item.chapter)
                     doc.color = nonEmpty(item.color)

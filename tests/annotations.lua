@@ -277,7 +277,8 @@ test('a highlight made on one device appears on another, and edits follow', func
     local server = Server()
     local a, b = Device(server, 'a'), Device(server, 'b')
     a.list[1] = highlight('2026-12-15 09:00:00', 2, 'Call me Ishmael.')
-    a.list[2] = { datetime = '2026-12-15 09:01:00', page = '/body/DocFragment[4]/body/p[1]/text().0', chapter = 'Four' }
+    a.list[2] = { datetime = '2026-12-15 09:01:00', page = '/body/DocFragment[4]/body/p[1]/text().0', chapter = 'Four',
+                  text = 'in Four' }
     a.sync:sync(false)
     local sent = 0
     for _, row in pairs(server.rows) do
@@ -293,6 +294,8 @@ test('a highlight made on one device appears on another, and edits follow', func
         else
             eq(row.kind, 'bookmark')
             eq(row.references['end'], nil)
+            -- KOReader's label for a bookmark is not a quote from the book.
+            eq(row.quote, nil)
         end
     end
     eq(sent, 2)
