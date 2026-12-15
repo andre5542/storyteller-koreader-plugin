@@ -15,3 +15,11 @@ The runner starts a loopback-only HTTP fixture on an ephemeral port. It tests re
 This is not a test of a running Storyteller installation or the Kindle display/native reader engine. Fixtures are based on Storyteller `web-v3.0.0-beta.46`; see the [audit](../docs/compatibility-audit-2026-10-02.md) for source references and limits.
 
 Freshness regressions cover metadata-only scans, changed checksums/sizes/asset IDs, readaloud format selection, concurrent pending progress, revision changes during verification, storage failures, and library/reader/close-time entry points. The real HTTP fixture serves the beta.46 one-byte range response with its full-file checksum header; malformed, oversized, incomplete, authentication and timeout responses cannot certify freshness.
+
+## Highlight and bookmark sync
+
+`tests/annotations.lua` covers highlight, note and bookmark sync with fakes for KOReader and the server, so it needs only plain Lua 5.1 or LuaJIT:
+
+```sh
+lua tests/annotations.lua
+```

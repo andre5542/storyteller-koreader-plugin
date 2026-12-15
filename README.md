@@ -17,6 +17,7 @@ For a better user experience, I recommend [my Simple UI fork](https://github.com
 - Pull your Storyteller reading position into KOReader.
 - Automatically sync your place while you read.
 - Add KOReader gestures or shortcuts for manual push and pull.
+- Sync highlights, notes and bookmarks between devices, when your Storyteller server supports it (see below).
 - Use the Simple UI Storyteller page with the same Storyteller account and downloads.
 
 ## Privacy And Safety
@@ -40,6 +41,20 @@ For a better user experience, I recommend [my Simple UI fork](https://github.com
 Storyteller and KOReader describe reading position differently. This plugin translates between them. For normal EPUB books it uses the book chapter and reading progress. For read-aloud books it can also use Storyteller's text/audio alignment data when it is available.
 
 Most books should restore to the expected place. Some unusual EPUB files may restore slightly less precisely because the two apps do not use the exact same position system.
+
+## Highlights, notes and bookmarks
+
+On a Storyteller server that offers annotation sync, the plugin keeps your highlights, notes and bookmarks in step with your other devices and the server's Highlights page. It syncs a few seconds after you open a book, about ten seconds after you add, change or delete a highlight or bookmark, when the device wakes or reconnects, and once more when you close the book. `Tools` -> `Storyteller` -> `Sync highlights and bookmarks now` syncs straight away, and a gesture can do the same. Turn `Sync highlights and bookmarks automatically` off to sync only when you ask.
+
+- Only books downloaded through this plugin take part, and only EPUBs.
+- Highlights you already have are sent the first time a book syncs.
+- Deleting a highlight on any device deletes it everywhere. Removing a book from the device deletes nothing.
+- When the same highlight is changed on two devices, the newer change wins.
+- Highlights from another copy of the book (for example the read-aloud copy) land where the server found the same text. A highlight whose text isn't in this copy is skipped and counted in the manual sync message.
+- Colours and highlight styles KOReader doesn't have fall back to its defaults.
+- On a server without annotation sync (upstream Storyteller), the plugin asks once whether it is supported and sends nothing else.
+
+The plugin keeps its sync records in the book's own KOReader settings, next to the highlights, so both are always kept or removed together.
 
 ## Compatibility
 
