@@ -137,4 +137,31 @@ function Api:downloadFile(book_uuid, format, filepath)
     }
 end
 
+-- Annotation sync (Storyteller fork servers that advertise it).
+function Api:getCapabilities()
+    return self.http:request{
+        method = "GET",
+        path = "/api/v2/server/capabilities",
+        handled_statuses = { [404] = true },
+    }
+end
+
+function Api:putAnnotations(annotations)
+    return self.http:request{
+        method = "PUT",
+        path = "/api/v3/annotations",
+        handled_statuses = { [400] = true },
+        body = { annotations = annotations },
+    }
+end
+
+function Api:getAnnotationChanges(book_uuid, since, limit)
+    return self.http:request{
+        method = "GET",
+        path = "/api/v3/annotations/changes?since=" .. Models.urlEncode(since or "0")
+            .. "&limit=" .. tostring(limit or 200)
+            .. "&book=" .. Models.urlEncode(book_uuid),
+    }
+end
+
 return Api

@@ -10,6 +10,7 @@ local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local ButtonDialog = require("ui/widget/buttondialog")
 local _ = require("gettext")
 
+local Annotations = require("st_annotations")
 local Api = require("st_api")
 local Auth = require("st_auth")
 local Browser = require("st_browser")
@@ -39,6 +40,7 @@ function Storyteller:init()
     self.downloader = Downloader:new(self)
     self.browser = Browser:new(self)
     self.sync = Sync:new(self)
+    self.annotations = Annotations:new(self)
     self:onDispatcherRegisterActions()
     self.ui.menu:registerToMainMenu(self)
 end
@@ -54,6 +56,12 @@ function Storyteller:onDispatcherRegisterActions()
         category = "none",
         event = "StorytellerFetchProgress",
         title = _("Fetch Storyteller reading position"),
+        reader = true,
+    })
+    Dispatcher:registerAction("storyteller_sync_annotations", {
+        category = "none",
+        event = "StorytellerSyncAnnotations",
+        title = _("Sync Storyteller highlights and bookmarks"),
         reader = true,
     })
 end
@@ -128,6 +136,29 @@ function Storyteller:getMenuItems()
                     self.sync:startAuto()
                 else
                     self.sync:stopAuto(false)
+                end
+            end,
+        },
+        {
+            text = _("Sync highlights and bookmarks now"),
+            enabled_func = function() return self:isDocumentOpen() end,
+            select_enabled_func = function() return self:isDocumentOpen() end,
+            callback = function()
+                self.annotations:sync(true)
+            end,
+        },
+        {
+            text = _("Sync highlights and bookmarks automatically"),
+            checked_func = function()
+                return self.config:get("annotations_enabled", true) ~= false
+            end,
+            callback = function()
+                local enabled = self.config:get("annotations_enabled", true) == false
+                self.config:set("annotations_enabled", enabled)
+                if enabled and self:isDocumentOpen() then
+                    self.annotations:onReaderReady()
+                else
+                    self.annotations:onSuspend()
                 end
             end,
         },
@@ -407,22 +438,35 @@ end
 
 function Storyteller:onReaderReady()
     self.sync:startAuto()
+    self.annotations:onReaderReady()
 end
 
 function Storyteller:onCloseDocument()
     self.sync:onCloseDocument()
+    self.annotations:onCloseDocument()
 end
 
 function Storyteller:onSuspend()
     self.sync:onSuspend()
+    self.annotations:onSuspend()
 end
 
 function Storyteller:onResume()
     self.sync:onResume()
+    self.annotations:onResume()
+end
+
+function Storyteller:onAnnotationsModified()
+    self.annotations:onAnnotationsModified()
+end
+
+function Storyteller:onSaveSettings()
+    self.annotations:onSaveSettings()
 end
 
 function Storyteller:onNetworkConnected()
     self.sync:onNetworkConnected()
+    self.annotations:onNetworkConnected()
     if Update:shouldAutoCheck(self.config) then
         self:checkForUpdates(true)
     end
@@ -440,6 +484,10 @@ function Storyteller:onStorytellerFetchProgress()
     self.sync:manualFetch()
 end
 
+function Storyteller:onStorytellerSyncAnnotations()
+    self.annotations:sync(true)
+end
+
 function Storyteller:onCloseWidget()
     self.api:cancel()
     self.api:cancel(self.browser)
@@ -451,6 +499,9 @@ function Storyteller:onCloseWidget()
     end
     if self.sync then
         self.sync:stopAuto(false)
+    end
+    if self.annotations then
+        self.annotations:onSuspend()
     end
 end
 
