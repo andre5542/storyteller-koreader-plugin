@@ -1,10 +1,20 @@
 # Storyteller Koreader Plugin
 
+> **This is a personal fork of [xrishox/Storyteller-Koreader-Plugin](https://github.com/xrishox/Storyteller-Koreader-Plugin)**, used with a Kindle in [andre5542/storyteller](https://github.com/andre5542/storyteller)'s setup. It is not affiliated with the Storyteller project. Everything below the line is the original README, with this fork's update and install notes kept current.
+>
+> **What this fork adds:**
+>
+> - **Positions from newer KOReader builds**: KOReader nightlies that index every step of a position (`/body[1]/DocFragment[N]/body[1]/...`) are read correctly, so pushes no longer fall back to a whole-book percentage.
+> - **Positions from the server that KOReader's engine rejects** now land nearby: a chapter start, a spot between paragraphs, or the start of the same text, instead of being dropped.
+> - **Updates from this fork's GitHub releases**, from `Tools` -> `Storyteller` -> `Plugin updates` (see [Updates from GitHub releases](#updates-from-github-releases)).
+>
+> ---
+
 Storyteller Koreader Plugin lets you use your [Storyteller](https://gitlab.com/storyteller-platform/storyteller) library from inside [KOReader](https://github.com/koreader/koreader).
 
 Use it to browse your Storyteller books on your ereader, download them into KOReader, and keep your place in sync with your Storyteller server.
 
-For a better user experience, I recommend [my Simple UI fork](https://github.com/xrishox/simpleui.koplugin). It has native Storyteller integration, but it is not required.
+For a better user experience, the original author recommends [their Simple UI fork](https://github.com/xrishox/simpleui.koplugin). It has native Storyteller integration, but it is not required.
 
 ## What It Does
 
@@ -28,11 +38,11 @@ For a better user experience, I recommend [my Simple UI fork](https://github.com
 
 ## Setup
 
-1. Install the plugin folder as `storyteller.koplugin` in KOReader's plugins folder.
+1. Download `storyteller.koplugin-<version>.zip` from this fork's [Releases](https://github.com/andre5542/storyteller-koreader-plugin/releases) and unzip it into KOReader's `plugins` folder, so you get `plugins/storyteller.koplugin`.
 2. Open KOReader.
 3. Go to `Tools` -> `Storyteller`.
 4. Set your Storyteller server URL.
-5. Link your device.
+5. Choose `Link device`, then open the address it shows and enter the code while signed in to Storyteller.
 6. Browse your library and download a book.
 
 ## Notes
@@ -43,7 +53,7 @@ Most books should restore to the expected place. Some unusual EPUB files may res
 
 ## Compatibility
 
-Version `1.1.2` was validated against Storyteller `web-v3.0.0-beta.46`, KOReader KindleHF `v2026.07.2`, and the SimpleUI fork `v2.7.1-storyteller.3`. Storyteller v3 beta still uses the `/api/v2` endpoints used by this plugin.
+This fork's builds carry the upstream version with their own suffix (`1.1.2-xpointer-fix` in `_meta.lua`), and a release build takes its version from the release tag. Version `1.1.2` was validated against Storyteller `web-v3.0.0-beta.46`, KOReader KindleHF `v2026.07.2`, and the SimpleUI fork `v2.7.1-storyteller.3`. Storyteller v3 beta still uses the `/api/v2` endpoints used by this plugin.
 
 Version `1.1.2` fixes false “older Storyteller file version” warnings after server library scans. When the same asset's timestamp changes, the plugin requests one byte of the server file to check its full-file SHA-256 header and size. Identical files keep their reading progress and receive the verified metadata timestamp; changed files still require a new download. This applies when opening from the library, syncing in the reader, and syncing on close. Failed verification remains retryable and does not certify a file as current.
 
