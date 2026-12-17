@@ -17,6 +17,7 @@ local Browser = require("st_browser")
 local Config = require("st_config")
 local Downloader = require("st_downloader")
 local Log = require("st_log")
+local Stats = require("st_stats")
 local Sync = require("st_sync")
 local Models = require("st_models")
 local Update = require("st_update")
@@ -41,6 +42,7 @@ function Storyteller:init()
     self.browser = Browser:new(self)
     self.sync = Sync:new(self)
     self.annotations = Annotations:new(self)
+    self.stats = Stats:new(self)
     self:onDispatcherRegisterActions()
     self.ui.menu:registerToMainMenu(self)
 end
@@ -159,6 +161,21 @@ function Storyteller:getMenuItems()
                     self.annotations:onReaderReady()
                 else
                     self.annotations:onSuspend()
+                end
+            end,
+        },
+        {
+            text = _("Send reading time to Storyteller"),
+            help_text = _("Counts time spent reading books downloaded from Storyteller and sends it to servers that show reading and listening stats."),
+            checked_func = function()
+                return self.config:get("stats_enabled", true) ~= false
+            end,
+            callback = function()
+                local enabled = self.config:get("stats_enabled", true) == false
+                if not enabled then self.stats:stop() end
+                self.config:set("stats_enabled", enabled)
+                if enabled and self:isDocumentOpen() then
+                    self.stats:onReaderReady()
                 end
             end,
         },
@@ -439,21 +456,25 @@ end
 function Storyteller:onReaderReady()
     self.sync:startAuto()
     self.annotations:onReaderReady()
+    self.stats:onReaderReady()
 end
 
 function Storyteller:onCloseDocument()
     self.sync:onCloseDocument()
     self.annotations:onCloseDocument()
+    self.stats:onCloseDocument()
 end
 
 function Storyteller:onSuspend()
     self.sync:onSuspend()
     self.annotations:onSuspend()
+    self.stats:onSuspend()
 end
 
 function Storyteller:onResume()
     self.sync:onResume()
     self.annotations:onResume()
+    self.stats:onResume()
 end
 
 function Storyteller:onAnnotationsModified()
@@ -467,6 +488,7 @@ end
 function Storyteller:onNetworkConnected()
     self.sync:onNetworkConnected()
     self.annotations:onNetworkConnected()
+    self.stats:onNetworkConnected()
     if Update:shouldAutoCheck(self.config) then
         self:checkForUpdates(true)
     end
@@ -474,6 +496,7 @@ end
 
 function Storyteller:onPageUpdate(page)
     self.sync:onPageUpdate(page)
+    self.stats:onPageUpdate()
 end
 
 function Storyteller:onStorytellerPushProgress()
@@ -502,6 +525,9 @@ function Storyteller:onCloseWidget()
     end
     if self.annotations then
         self.annotations:onSuspend()
+    end
+    if self.stats then
+        self.stats:stop()
     end
 end
 

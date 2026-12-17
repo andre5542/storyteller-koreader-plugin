@@ -164,4 +164,15 @@ function Api:getAnnotationChanges(book_uuid, since, limit)
     }
 end
 
+-- Reading sessions for the stats (Storyteller fork servers that advertise
+-- "stats" in their capabilities).
+function Api:putReadingSessions(sessions)
+    return self.http:request{
+        method = "PUT",
+        path = "/api/v3/stats/sessions",
+        handled_statuses = { [400] = true },
+        body = { sessions = sessions },
+    }
+end
+
 return Api
