@@ -441,4 +441,115 @@ test('the state is saved in the book settings with the annotations', function()
     assert(server.rows[uuid], 'sent with the saved uuid')
 end)
 
+-- Sync for all books -----------------------------------------------------------
+
+local Library = require('st_library_annotations')
+
+local function Settings(data)
+    local s = { data = data or {}, flushed = 0 }
+    function s:readSetting(k) return self.data[k] end
+    function s:saveSetting(k, v) self.data[k] = v end
+    function s:flush() self.flushed = self.flushed + 1 end
+    return s
+end
+
+-- A device whose books are closed: their settings are tables keyed by path.
+local function Shelf(server, books, open_file)
+    local device = Device(server, 'shelf')
+    local plugin = device.plugin
+    plugin.annotations = device.sync
+    plugin.sync.documentFile = function() return open_file end
+    local settings = {}
+    for path in pairs(books) do settings[path] = Settings(books[path].data) end
+    local library = Library:new(plugin, {
+        bookFiles = function()
+            local list = {}
+            for path in pairs(books) do list[#list + 1] = path end
+            table.sort(list)
+            return list
+        end,
+        storytellerBook = function(path) return books[path].book end,
+        openSettings = function(path) return settings[path] end,
+    })
+    return library, settings
+end
+
+test('sync for all books brings another device\'s highlight into a closed book', function()
+    local server = Server()
+    local a = Device(server, 'a')
+    a.list[1] = highlight('2026-12-15 09:00:00', 1, 'quote', 'a note')
+    a.sync:sync(false)
+    local library, settings = Shelf(server, {
+        ['/books/one.epub'] = { book = { uuid = 'book-1', format = 'ebook' } },
+    })
+    local summary = library:run()
+    eq(summary.kind, 'ok', 'kind')
+    eq(summary.books, 1, 'books')
+    eq(summary.added, 1, 'added')
+    local book = settings['/books/one.epub']
+    local list = book.data.annotations
+    eq(#list, 1, 'items in the closed book')
+    eq(list[1].text, 'quote', 'text')
+    eq(list[1].note, 'a note', 'note')
+    eq(list[1].pos0, a.list[1].pos0, 'placed where the server says')
+    eq(book.data.annotations_externally_modified, true, 'KOReader re-sorts on open')
+    assert(book.flushed > 0, 'written')
+    -- A second run finds nothing new and adds no copy.
+    summary = library:run()
+    eq(summary.added, 0, 'nothing new')
+    eq(#book.data.annotations, 1, 'no duplicate')
+    -- Opening the book later doesn't add it again either: the state came along.
+    local saved = book.data.storyteller_annotations
+    assert(saved and next(saved.entries), 'state saved with the book')
+end)
+
+test('sync for all books removes a deleted highlight and keeps local edits', function()
+    local server = Server()
+    local a = Device(server, 'a')
+    a.list[1] = highlight('2026-12-15 09:00:00', 1, 'first')
+    a.list[2] = highlight('2026-12-15 09:01:00', 2, 'second')
+    a.sync:sync(false)
+    local library, settings = Shelf(server, {
+        ['/books/one.epub'] = { book = { uuid = 'book-1', format = 'ebook' } },
+    })
+    library:run()
+    local list = settings['/books/one.epub'].data.annotations
+    eq(#list, 2, 'both arrived')
+    -- Here: a note added while the book was closed elsewhere. There: the
+    -- first highlight is deleted.
+    for _, item in ipairs(list) do
+        if item.text == 'second' then item.note = 'mine' end
+    end
+    table.remove(a.list, 1)
+    a.sync:sync(false)
+    local summary = library:run()
+    eq(summary.removed, 1, 'removed')
+    eq(#list, 1, 'one left')
+    eq(list[1].text, 'second', 'the right one left')
+    eq(list[1].note, 'mine', 'local edit kept')
+end)
+
+test('sync for all books leaves the open book, old notes and unplaced items alone', function()
+    local server = Server()
+    local a = Device(server, 'a')
+    a.list[1] = highlight('2026-12-15 09:00:00', 1, 'q')
+    a.sync:sync(false)
+    -- An item the server couldn't place in a copy in another format.
+    server.rows[next(server.rows)].format = 'readaloud'
+    server.rows[next(server.rows)].locations = {}
+    local library, settings = Shelf(server, {
+        ['/books/open.epub'] = { book = { uuid = 'book-1', format = 'ebook' } },
+        ['/books/old.epub'] = { book = { uuid = 'book-1', format = 'ebook' }, data = { highlight = { {} } } },
+        ['/books/other.epub'] = { book = { uuid = 'book-1', format = 'ebook' } },
+    }, '/books/open.epub')
+    local summary = library:run()
+    eq(summary.skipped, 1, 'old-format book skipped')
+    eq(summary.unplaced, 1, 'unplaced counted')
+    eq(settings['/books/open.epub'].flushed, 0, 'open book untouched')
+    eq(settings['/books/old.epub'].data.annotations, nil, 'old book untouched')
+    local state = settings['/books/other.epub'].data.storyteller_annotations
+    eq(state.cursor, '0', 'cursor held so the item comes back when the book opens')
+    assert(Library.message(summary):find('will be placed when you open'), 'message says so')
+end)
+
 print(string.format('1..%d', count))
