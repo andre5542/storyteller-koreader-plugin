@@ -23,3 +23,11 @@ Freshness regressions cover metadata-only scans, changed checksums/sizes/asset I
 ```sh
 lua tests/annotations.lua
 ```
+
+## Reading time
+
+`tests/stats.lua` covers reading sessions (time per page, pauses, the outbox and sending) with fakes for KOReader, the config and the server, so it also needs only plain Lua 5.1 or LuaJIT:
+
+```sh
+lua tests/stats.lua
+```

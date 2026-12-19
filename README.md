@@ -18,6 +18,7 @@ For a better user experience, I recommend [my Simple UI fork](https://github.com
 - Automatically sync your place while you read.
 - Add KOReader gestures or shortcuts for manual push and pull.
 - Sync highlights, notes and bookmarks between devices, when your Storyteller server supports it (see below).
+- Send reading time to Storyteller's reading and listening stats, when your server supports it (see below).
 - Use the Simple UI Storyteller page with the same Storyteller account and downloads.
 
 ## Privacy And Safety
@@ -55,6 +56,15 @@ On a Storyteller server that offers annotation sync, the plugin keeps your highl
 - On a server without annotation sync (upstream Storyteller), the plugin asks once whether it is supported and sends nothing else.
 
 The plugin keeps its sync records in the book's own KOReader settings, next to the highlights, so both are always kept or removed together.
+
+## Reading time
+
+On a Storyteller server that shows reading and listening stats, the plugin measures how long you read books downloaded from Storyteller and sends it, so the server's Stats page adds your Kindle reading to your listening in the app.
+
+- Time is counted between page turns, at most two minutes per page, the way KOReader's own statistics count it. A book left open doesn't add hours.
+- A pause of more than ten minutes ends a reading session, and the next page turn starts a new one. Sessions shorter than 30 seconds are left out.
+- Sessions wait on the device until the server has them, and go out when you close the book, open one, or reconnect. Sending one twice never counts it twice.
+- `Tools` -> `Storyteller` -> `Send reading time to Storyteller` turns it off. Books from elsewhere are never measured.
 
 ## Compatibility
 
