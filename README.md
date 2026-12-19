@@ -51,6 +51,8 @@ Most books should restore to the expected place. Some unusual EPUB files may res
 
 On a Storyteller server that offers annotation sync, the plugin keeps your highlights, notes and bookmarks in step with your other devices and the server's Highlights page. It syncs a few seconds after you open a book, about ten seconds after you add, change or delete a highlight or bookmark, when the device wakes or reconnects, and once more when you close the book. `Tools` -> `Storyteller` -> `Sync highlights and bookmarks now` syncs straight away, and a gesture can do the same. Turn `Sync highlights and bookmarks automatically` off to sync only when you ask.
 
+`Tools` -> `Storyteller` -> `Sync highlights for all books` brings highlights, notes and bookmarks from your other devices into every book you downloaded through the plugin, without opening them. It skips the book that's open (that one syncs as usual), and books whose highlights are still in KOReader's older format, which sync the first time you open them. Highlights you made on this device are sent when you next open their book, and a highlight the server couldn't place in your copy arrives then too.
+
 - Only books downloaded through this plugin take part, and only EPUBs.
 - Highlights you already have are sent the first time a book syncs.
 - Deleting a highlight on any device deletes it everywhere. Removing a book from the device deletes nothing.

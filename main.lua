@@ -11,6 +11,7 @@ local ButtonDialog = require("ui/widget/buttondialog")
 local _ = require("gettext")
 
 local Annotations = require("st_annotations")
+local LibraryAnnotations = require("st_library_annotations")
 local Api = require("st_api")
 local Auth = require("st_auth")
 local Browser = require("st_browser")
@@ -42,6 +43,7 @@ function Storyteller:init()
     self.browser = Browser:new(self)
     self.sync = Sync:new(self)
     self.annotations = Annotations:new(self)
+    self.library_annotations = LibraryAnnotations:new(self)
     self.stats = Stats:new(self)
     self:onDispatcherRegisterActions()
     self.ui.menu:registerToMainMenu(self)
@@ -147,6 +149,13 @@ function Storyteller:getMenuItems()
             select_enabled_func = function() return self:isDocumentOpen() end,
             callback = function()
                 self.annotations:sync(true)
+            end,
+        },
+        {
+            text = _("Sync highlights for all books"),
+            help_text = _("Brings highlights, notes and bookmarks from your other devices into every book downloaded from Storyteller, without opening them. New highlights made here are sent when you open their book."),
+            callback = function()
+                self.library_annotations:syncAll()
             end,
         },
         {
