@@ -31,3 +31,11 @@ lua tests/annotations.lua
 ```sh
 lua tests/stats.lua
 ```
+
+## Book verification
+
+`tests/verify.lua` covers retrying a failed book check, the longer wait for the file hash probe and stopping when the book is closed, with fakes for KOReader and the server. It runs the plugin's coroutine code, so it needs LuaJIT (as KOReader uses):
+
+```sh
+luajit tests/verify.lua
+```

@@ -301,29 +301,29 @@ function Sidecar:verifyAsset(sidecar, book, api, filepath)
         return "transient"
     end
     local probe = api:getFileHash(sidecar.book_uuid, sidecar.format)
-    if not probe.ok then return false, failure(probe) end
+    if not probe.ok then return false, failure(probe), { step = "file_hash", kind = probe.kind, status = probe.status } end
     if probe.hash ~= sidecar.downloaded_hash:lower()
             or probe.size ~= tonumber(sidecar.local_file_size) then
         return false, "stale"
     end
     -- Do not certify a revision which changed again while the probe ran.
     local latest = api:getBook(sidecar.book_uuid)
-    if not latest.ok then return false, failure(latest) end
+    if not latest.ok then return false, failure(latest), { step = "book_recheck", kind = latest.kind, status = latest.status } end
     local current = Models.getAssetRelation(latest.data, sidecar.format)
     if not current or current.uuid ~= relation.uuid
             or not Models.isDownloadableRelation(latest.data, sidecar.format) then
         return false, "stale"
     end
-    if current.updatedAt ~= relation.updatedAt then return false, "transient" end
+    if current.updatedAt ~= relation.updatedAt then return false, "transient", { step = "revision_changed" } end
     -- Re-read before writing: page turns may have saved newer pending progress
     -- while the network request yielded. Update only the confirmed revision.
     local saved = self:read(filepath)
     if not self:identityMatches(saved, sidecar) or saved.asset_uuid ~= sidecar.asset_uuid
             or saved.downloaded_hash ~= sidecar.downloaded_hash then
-        return false, "transient"
+        return false, "transient", { step = "sidecar_changed" }
     end
     saved.asset_updated_at = current.updatedAt
-    if not self:writeFull(filepath, saved) then return false, "transient" end
+    if not self:writeFull(filepath, saved) then return false, "transient", { step = "sidecar_write" } end
     sidecar.asset_updated_at = current.updatedAt
     return true, "ok"
 end

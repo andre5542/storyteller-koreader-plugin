@@ -73,6 +73,17 @@ function Async:trackWidget(widget)
     return close
 end
 
+-- Wait without blocking the UI. Outside a task there is nothing to yield to,
+-- so it returns at once and the caller simply tries again sooner.
+function Async:sleep(seconds)
+    local task = self:current()
+    if not task then return end
+    if not valid(task) then error(CANCELLED) end
+    UIManager:scheduleIn(seconds, function() resume(task) end)
+    coroutine.yield()
+    if not valid(task) then error(CANCELLED) end
+end
+
 function Async:cancel(owner, key)
     if not owner._st_tasks then return end
     for name, task in pairs(owner._st_tasks) do

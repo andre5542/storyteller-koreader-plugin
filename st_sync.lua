@@ -28,6 +28,13 @@ local AUTO_SYNC_DEBOUNCE_SECONDS = 5
 local AUTO_SYNC_MIN_INTERVAL_SECONDS = 15
 local PROGRESS_AHEAD_THRESHOLD = 0.01
 local REMOTE_CHECK_RETRY_DELAYS = { 0, 2, 5, 10, 20 }
+-- A transient verification failure (a dropped connection, a server error, the
+-- file changing while it was checked) usually clears in a moment: on a Kindle
+-- the first request after Wi-Fi comes back often fails before DNS is up, and
+-- the server hashes the whole EPUB for the file probe, which can be slow on a
+-- cold cache for a big read-aloud book. Try again before telling the reader.
+-- Timeouts are not retried here: they already waited the full socket timeout.
+local VERIFY_RETRY_DELAYS = { 2, 5 }
 
 local function show(text)
     UIManager:show(InfoMessage:new{ text = text })
@@ -381,6 +388,33 @@ function Sync:validateSidecar(silent)
 end
 
 function Sync:verifyAsset(sidecar, silent)
+    local attempt = 1
+    local filepath = self:documentFile()
+    while true do
+        local ok, kind = self:verifyAssetOnce(sidecar, silent)
+        local delay = VERIFY_RETRY_DELAYS[attempt]
+        if ok or kind ~= VERIFY_TRANSIENT or not delay or not Async:current() then
+            if not ok and kind == VERIFY_TRANSIENT then
+                self.plugin.log:warn("sync_book_verify_give_up", {
+                    book_uuid = sidecar.book_uuid,
+                    attempts = attempt,
+                })
+            end
+            return ok, kind
+        end
+        self.plugin.log:info("sync_book_verify_retry", {
+            book_uuid = sidecar.book_uuid,
+            attempt = attempt,
+            next_delay = delay,
+        })
+        Async:sleep(delay)
+        attempt = attempt + 1
+        -- The reader may have opened another book while this one waited.
+        if self:documentFile() ~= filepath then return false, VERIFY_TRANSIENT end
+    end
+end
+
+function Sync:verifyAssetOnce(sidecar, silent)
     local result = self.plugin.api:getBook(sidecar.book_uuid)
     if result.kind == "not_authenticated" then
         self:message(AUTH_FAILED, silent)
@@ -398,9 +432,15 @@ function Sync:verifyAsset(sidecar, silent)
         end
         return false, VERIFY_TRANSIENT
     end
-    local fresh, reason = Sidecar:verifyAsset(sidecar, result.data, self.plugin.api, self:documentFile())
+    local fresh, reason, detail = Sidecar:verifyAsset(sidecar, result.data, self.plugin.api, self:documentFile())
     if not fresh then
         if reason ~= VERIFY_STALE then
+            self.plugin.log:warn("sync_asset_verify_failed", {
+                book_uuid = sidecar.book_uuid,
+                format = sidecar.format,
+                reason = reason,
+                detail = detail,
+            })
             if reason == VERIFY_AUTH then self:message(AUTH_FAILED, silent) end
             return false, reason
         end
