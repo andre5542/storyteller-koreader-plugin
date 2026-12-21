@@ -1,57 +1,107 @@
 name: Release
 
-# Push a tag like v1.2.0, or publish a release with a new v1.2.0 tag from
-# GitHub's Releases page, and this attaches the plugin zip to that release.
-# The plugin's "Check for updates" menu downloads that zip.
-# If the tag already exists and no zip was attached (for example, Actions
-# were off at the time), run this workflow by hand with the tag name.
+# Every merge to main that changes the plugin publishes a release by itself,
+# and the plugin's "Check for updates" menu downloads its zip. Nothing to do
+# by hand.
+#
+# Which version: the one in _meta.lua while no release has it yet. Once it is
+# released, each later merge takes the next patch number after the newest
+# v* tag (1.2.1, 1.2.2, ...), so a merge that does not bump _meta.lua still
+# reaches the Kindle. Bump _meta.lua for a minor or major version.
+#
+# A tag pushed by hand (v1.3.0) or this workflow run by hand with a tag name
+# still works, for a release made outside main. The tag that this workflow
+# creates with its own token does not start the workflow a second time.
 on:
   push:
+    branches: [ main ]
+    paths:
+      - "*.lua"
+      - "LICENSE"
+      - "NOTICE"
+      - "README.md"
+      - ".github/workflows/release.yml"
     tags:
       - "v*"
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag, like v1.2.0"
-        required: true
+        description: "Release tag, like v1.2.0 (empty: next version from main)"
+        required: false
 
 permissions:
   contents: write
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
-    env:
-      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ env.TAG }}
+          ref: ${{ (github.ref_type == 'tag' && github.ref) || (inputs.tag && format('refs/tags/{0}', inputs.tag)) || github.sha }}
+          fetch-depth: 0
 
-      - name: Check syntax
+      - name: Pick the version
+        id: version
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            tag="$GITHUB_REF_NAME"
+          elif [ -n "$INPUT_TAG" ]; then
+            tag="$INPUT_TAG"
+          else
+            meta=$(sed -n -E 's/.*version = "([0-9]+(\.[0-9]+)*)[^"]*".*/\1/p' _meta.lua | head -1)
+            [ -n "$meta" ] || { echo "::error::_meta.lua has no numeric version."; exit 1; }
+            if ! git rev-parse -q --verify "refs/tags/v$meta" > /dev/null; then
+              tag="v$meta"
+            else
+              newest=$(git tag -l 'v[0-9]*' | sed 's/^v//' | grep -E '^[0-9]+(\.[0-9]+)*$' | sort -V | tail -1)
+              IFS=. read -r major minor patch _ <<< "$newest"
+              tag="v${major:-0}.${minor:-0}.$(( ${patch:-0} + 1 ))"
+            fi
+          fi
+          [[ "$tag" =~ ^v[0-9]+(\.[0-9]+)*([-.][A-Za-z0-9.-]+)?$ ]] || { echo "::error::$tag is not a version tag."; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "Releasing $tag"
+
+      - name: Check syntax and run the tests
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq luajit
           for f in *.lua; do luajit -e "assert(loadfile('$f'))"; done
+          for t in annotations stats verify; do
+            if [ -f "tests/$t.lua" ]; then luajit "tests/$t.lua"; fi
+          done
 
       - name: Build the plugin zip
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          version="${TAG#v}"
           mkdir -p dist/storyteller.koplugin
           cp *.lua LICENSE NOTICE README.md dist/storyteller.koplugin/
-          # The version shown in KOReader and compared by the updater comes from the tag.
-          sed -i -E "s/version = \"[^\"]*\"/version = \"${version}\"/" dist/storyteller.koplugin/_meta.lua
-          grep -q "version = \"${version}\"" dist/storyteller.koplugin/_meta.lua
-          (cd dist && zip -qr "storyteller.koplugin-${version}.zip" storyteller.koplugin)
+          # The version shown in KOReader and compared by the updater.
+          sed -i -E "s/version = \"[^\"]*\"/version = \"${VERSION}\"/" dist/storyteller.koplugin/_meta.lua
+          grep -q "version = \"${VERSION}\"" dist/storyteller.koplugin/_meta.lua
+          (cd dist && zip -qr "storyteller.koplugin-${VERSION}.zip" storyteller.koplugin)
 
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          version="${TAG#v}"
-          zip="dist/storyteller.koplugin-${version}.zip"
-          # A release made on the Releases page already exists: attach the zip to it.
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          zip="dist/storyteller.koplugin-${VERSION}.zip"
+          # A release that already exists (made on the Releases page, or a
+          # re-run): attach the zip to it instead of failing.
+          if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" "$zip" --clobber
           else
-            gh release create "$TAG" "$zip" --title "$TAG" --generate-notes
+            gh release create "$TAG" "$zip" --target "$(git rev-parse HEAD)" \
+              --title "$TAG" --generate-notes --latest
           fi
+          echo "Published on https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
