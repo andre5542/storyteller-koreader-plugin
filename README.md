@@ -12,7 +12,7 @@ For a better user experience, the original author recommends [their Simple UI fo
 
 ## What It Does
 
-- Browse your Storyteller library directly from KOReader.
+- Browse your Storyteller library directly from KOReader, as a grid of covers or a list, like CrossPoint's Library (see below).
 - View your books by currently reading, recently added, collections, series, or full library.
 - Download standard EPUB books.
 - Download Storyteller read-aloud EPUBs when they are available.
@@ -40,6 +40,18 @@ For a better user experience, the original author recommends [their Simple UI fo
 4. Set your Storyteller server URL.
 5. Choose `Link device`, then open the address it shows and enter the code while signed in to Storyteller.
 6. Browse your library and download a book.
+
+## Library
+
+`Tools` -> `Storyteller` -> `Library` shows your Storyteller books the way CrossPoint and CrossInk's Library screen does:
+
+- **Grid or list:** a 3 by 3 grid of covers (4 by 2 in landscape), or a list with a small cover, the author and series, and headings for each month, letter, author, series or genre.
+- **Sorts:** date added, title, author by last name, author by first name, recently read, series and genre, each either way. Recently read lists only books read on some device. Series and author sorts keep a series in order.
+- **On each book:** reading progress (or `Read` with a corner mark), and a check when it's already on this device. The list also says when a read-aloud version exists.
+- **Search and filters:** hold the menu button at the top left to search titles, authors, narrators, series and tags. The menu also filters by status (to read, reading, read), collection, read-aloud only, downloaded only, or hides books you've read.
+- **Tap a book** to open it. A book that isn't on the device yet is downloaded to the download folder and opened, with no questions. **Hold a book** to pick the read-aloud or ebook version, see its details, or show the rest of its series.
+
+Covers and the book list are kept on the device, so the library opens at once, works without Wi-Fi for the books you've downloaded, and updates itself when Wi-Fi is on. With [Simple UI](https://github.com/xrishox/simpleui.koplugin), its Storyteller button opens this library; turn `Open the library from Simple UI's Storyteller button` off to get Simple UI's own page back. The `Storyteller library` action can also go on a gesture or a Simple UI quick action. The old menu is still under `Browse books (classic list)`.
 
 ## Notes
 

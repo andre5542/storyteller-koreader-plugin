@@ -1,0 +1,37 @@
+name: Tests
+
+# Runs the plain-Lua test suites on every pull request and push to main.
+# They use small fakes for KOReader, so no KOReader package is needed.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lua:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install LuaJIT and Lua 5.1
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq luajit lua5.1
+
+      - name: Check syntax
+        run: for f in *.lua; do luajit -e "assert(loadfile('$f'))"; done
+
+      - name: Highlights and bookmarks
+        run: luajit tests/annotations.lua
+
+      - name: Reading time
+        run: luajit tests/stats.lua
+
+      - name: Book check retries
+        run: luajit tests/verify.lua
+
+      - name: Library view (LuaJIT and Lua 5.1)
+        run: |
+          luajit tests/library.lua
+          lua5.1 tests/library.lua
