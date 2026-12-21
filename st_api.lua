@@ -120,11 +120,20 @@ function Api:savePosition(book_uuid, locator, timestamp)
     }
 end
 
+-- The server reads the whole file to compute X-Storyteller-Hash before it
+-- answers, so a big read-aloud book can take far longer than an ordinary API
+-- call even though the response is one byte. getBook runs first with the
+-- normal timeout, so a dead connection still fails fast there.
+Api.FILE_HASH_BLOCK_TIMEOUT = 60
+Api.FILE_HASH_TOTAL_TIMEOUT = 90
+
 function Api:getFileHash(book_uuid, format)
     return self.http:request{
         method = "GET",
         path = bookPath(book_uuid, "/files?format=" .. Models.urlEncode(format)),
         probe_hash = true,
+        timeout_block = Api.FILE_HASH_BLOCK_TIMEOUT,
+        timeout_total = Api.FILE_HASH_TOTAL_TIMEOUT,
         handled_statuses = { [404] = true },
     }
 end

@@ -1,5 +1,11 @@
 # Release notes
 
+## Unreleased
+
+- A one-off failure while checking that a book matches the server (a dropped connection, a server error, the file changing during the check) is tried again after 2 and then 5 seconds before "Failed to verify Storyteller book" shows. Timeouts, a missing book and sign-in errors are not retried.
+- The one-byte file check waits up to 60 seconds for the server to start answering, instead of 10. The server reads the whole file to hash it before it answers, which can take longer than that for a big read-aloud book, more so through a relay or a phone hotspot. Downloads already waited 15 seconds, which is why a book could download but not sync.
+- The log (`koreader/settings/storyteller.log`) now says which step of the check failed and why.
+
 ## 1.1.2
 
 Version `1.1.2` fixes false “older Storyteller file version” warnings after server library scans. When the same asset's timestamp changes, the plugin requests one byte of the server file to check its full-file SHA-256 header and size. Identical files keep their reading progress and receive the verified metadata timestamp; changed files still require a new download. This applies when opening from the library, syncing in the reader, and syncing on close. Failed verification remains retryable and does not certify a file as current.
