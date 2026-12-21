@@ -17,7 +17,6 @@ local Auth = require("st_auth")
 local Browser = require("st_browser")
 local Config = require("st_config")
 local Downloader = require("st_downloader")
-local Library = require("st_library")
 local Log = require("st_log")
 local Stats = require("st_stats")
 local Sync = require("st_sync")
@@ -42,55 +41,19 @@ function Storyteller:init()
     self.auth = Auth:new(self)
     self.downloader = Downloader:new(self)
     self.browser = Browser:new(self)
-    self.library = Library:new(self)
     self.sync = Sync:new(self)
     self.annotations = Annotations:new(self)
     self.library_annotations = LibraryAnnotations:new(self)
     self.stats = Stats:new(self)
     self:onDispatcherRegisterActions()
     self.ui.menu:registerToMainMenu(self)
-    Storyteller.live_instance = self
-    UIManager:nextTick(function()
-        if Storyteller.live_instance == self then
-            Storyteller.hookSimpleUI()
-        end
-    end)
-end
-
--- Simple UI's Storyteller button calls require("screens/sui_storyteller").show().
--- Point it at this plugin's library view instead, unless turned off in the
--- Storyteller menu. Simple UI can reload that module, so every new plugin
--- instance checks the hook again.
-function Storyteller.hookSimpleUI()
-    local ok, screen = pcall(require, "screens/sui_storyteller")
-    if not ok or type(screen) ~= "table" or type(screen.show) ~= "function" then
-        return false
-    end
-    if screen._storyteller_library_hook then
-        return true
-    end
-    local original = screen.show
-    screen._storyteller_library_hook = true
-    screen.show = function(...)
-        local plugin = Storyteller.live_instance
-        if plugin and plugin.config:get("library_for_simpleui", true) ~= false
-                and plugin.config:isLoggedIn() then
-            plugin.library:open()
-            -- Simple UI closes its Storyteller window when the file browser
-            -- or reader goes away; let it close this one the same way.
-            screen._instance = plugin.library.menu
-            return
-        end
-        return original(...)
-    end
-    return true
 end
 
 function Storyteller:onDispatcherRegisterActions()
     Dispatcher:registerAction("storyteller_library", {
         category = "none",
         event = "StorytellerLibrary",
-        title = _("Storyteller library"),
+        title = _("Library (books on this device)"),
         general = true,
     })
     Dispatcher:registerAction("storyteller_push_progress", {
@@ -132,6 +95,7 @@ function Storyteller:getMenuItems()
     self.config:repairAuthState()
     if not self.config:isLoggedIn() then
         return {
+            self:libraryMenuItem(),
             {
                 text = _("Set server URL"),
                 callback = function()
@@ -149,30 +113,14 @@ function Storyteller:getMenuItems()
         }
     end
     return {
+        self:libraryMenuItem(),
         {
-            text = _("Library"),
-            help_text = _("Your Storyteller books as a grid of covers or a list, sorted and filtered like CrossPoint's Library."),
-            callback = function()
-                self.library:open()
-            end,
-        },
-        {
-            text = _("Browse books (classic list)"),
+            text = _("Browse books"),
             callback = function()
                 self.browser:open()
             end,
         },
-        {
-            text = _("Open the library from Simple UI's Storyteller button"),
-            help_text = _("When Simple UI is installed, its Storyteller button opens this library instead of Simple UI's own Storyteller list."),
-            checked_func = function()
-                return self.config:get("library_for_simpleui", true) ~= false
-            end,
-            callback = function()
-                self.config:set("library_for_simpleui", self.config:get("library_for_simpleui", true) == false)
-            end,
-            separator = true,
-        },
+
         {
             text = _("Push reading position"),
             enabled_func = function() return self:isDocumentOpen() end,
@@ -274,6 +222,24 @@ function Storyteller:getMenuItems()
             separator = true,
         },
         self:updateMenuItem(),
+    }
+end
+
+-- The library view loads its UI code only when first opened.
+function Storyteller:getLibrary()
+    if not self.library then
+        self.library = require("st_library"):new(self)
+    end
+    return self.library
+end
+
+function Storyteller:libraryMenuItem()
+    return {
+        text = _("Library"),
+        help_text = _("The books on this device as a grid of covers or a list, sorted and filtered like CrossPoint's Library. Works offline; books from Storyteller show Storyteller's details."),
+        callback = function()
+            self:getLibrary():open()
+        end,
     }
 end
 
@@ -578,7 +544,7 @@ function Storyteller:onStorytellerFetchProgress()
 end
 
 function Storyteller:onStorytellerLibrary()
-    self.library:open()
+    self:getLibrary():open()
     return true
 end
 
@@ -587,14 +553,11 @@ function Storyteller:onStorytellerSyncAnnotations()
 end
 
 function Storyteller:onCloseWidget()
-    if Storyteller.live_instance == self then
-        Storyteller.live_instance = nil
-    end
     if self.library and self.library.menu then
         UIManager:close(self.library.menu)
     end
     self.api:cancel()
-    self.api:cancel(self.library)
+    if self.library then self.api:cancel(self.library) end
     self.api:cancel(self.browser)
     self.api:cancel(self.downloader)
     self.config:flush()

@@ -139,11 +139,63 @@ test('status filter treats books without a status as to read', function()
         'A Pattern Language | A Wizard of Earthsea | Dune Messiah | Le Plongeur')
 end)
 
-test('read-aloud, series and downloaded filters', function()
+test('read-aloud and series filters', function()
     eq(titles(LM.build(entries, { sort = 'title', readaloud_only = true })), 'Dune')
     eq(titles(LM.build(entries, { sort = 'title', series = 's-dune' })), 'Dune | Dune Messiah')
-    eq(titles(LM.build(entries, { sort = 'title', on_device_only = true,
-        is_on_device = function(e) return e.uuid == 'pattern' end })), 'A Pattern Language')
+end)
+
+-- Books on the device ----------------------------------------------------------
+
+local local_books = {
+    LM.localEntry{ path = '/books/Le Guin - Tehanu.epub', filename = 'Le Guin - Tehanu.epub', mtime = 2000,
+        meta = { title = 'Tehanu', authors = { 'Ursula K. Le Guin' }, series = 'Earthsea', series_index = 4,
+            keywords = { 'Fantasy', 'Classics' } },
+        status = 'complete', percent = 1, last_open = 50 },
+    LM.localEntry{ path = '/books/notes.pdf', filename = 'notes.pdf', mtime = 3000, status = 'new' },
+    -- Downloaded from Storyteller: the server's names win, this device's progress wins.
+    LM.localEntry{ path = '/books/Dune Messiah [r].epub', filename = 'Dune Messiah [r].epub', mtime = 1000,
+        meta = { title = 'Dune messiah (local copy)', authors = { 'F. Herbert' } },
+        server = BOOKS[2], format = 'readaloud', status = 'reading', percent = 0.9, last_open = 3 },
+    LM.remoteEntry(BOOKS[3]),
+}
+
+test('local books use their own details, or the file name', function()
+    local tehanu, pdf = local_books[1], local_books[2]
+    eq(tehanu.title, 'Tehanu')
+    eq(tehanu.author_last, 'Le Guin, Ursula K.')
+    eq(LM.localEntry{ path = 'p', meta = { authors = { 'Antoine de Saint-Exupéry' } } }.author_last, 'de Saint-Exupéry, Antoine')
+    eq(tehanu.series_label, 'Earthsea #4')
+    eq(tehanu.genre, 'Fantasy')
+    eq(tehanu.status, 'read')
+    eq(tehanu.finished, true)
+    eq(tehanu.read_ts, 50000)
+    eq(pdf.title, 'notes')
+    eq(pdf.status, nil)
+    eq(pdf.storyteller, false)
+end)
+
+test('a Storyteller download keeps the server\'s details and this device\'s progress', function()
+    local messiah = local_books[3]
+    eq(messiah.title, 'Dune Messiah')
+    eq(messiah.author_last, 'Herbert, Frank')
+    eq(messiah.series_label, 'Dune #2')
+    eq(messiah.progress, 0.9)
+    eq(messiah.readaloud, true)
+    eq(messiah.storyteller, true)
+    eq(messiah.created, 1000, 'date added is when the file arrived')
+    eq(messiah.read_ts, 5000, 'the server read it later than this device')
+    eq(messiah.path, '/books/Dune Messiah [r].epub')
+end)
+
+test('books not on the device show only when asked for', function()
+    eq(titles(LM.build(local_books, { sort = 'title' })), 'Dune Messiah | notes | Tehanu')
+    eq(titles(LM.build(local_books, { sort = 'title', include_remote = true })),
+        'A Wizard of Earthsea | Dune Messiah | notes | Tehanu')
+    eq(titles(LM.build(local_books, { sort = 'title', storyteller_only = true })), 'Dune Messiah')
+    eq(titles(LM.build(local_books, { sort = 'series' })), 'Dune Messiah | Tehanu | notes')
+    eq(titles(LM.build(local_books, { sort = 'date_added', descending = true })), 'notes | Tehanu | Dune Messiah')
+    eq(titles(LM.build(local_books, { sort = 'recent', descending = true })), 'Tehanu | Dune Messiah')
+    eq(titles(LM.build(local_books, { sort = 'title', query = 'notes.pdf' })), 'notes')
 end)
 
 test('progress text matches CrossPoint\'s percent', function()

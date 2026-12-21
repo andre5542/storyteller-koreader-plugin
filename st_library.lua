@@ -1,9 +1,11 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
--- A library screen modelled on CrossPoint/CrossInk's Library: a grid of
--- covers (or a list with group headings), CrossPoint's seven sorts, search and
--- filters. Tap a book to open it (downloading it first if needed), hold it for
--- more. The last library seen is kept on the device, so the screen opens at
--- once and works without Wi-Fi for books already downloaded.
+-- A library screen modelled on CrossPoint/CrossInk's Library: the books on
+-- the device as a grid of covers (or a list with group headings), with
+-- CrossPoint's seven sorts, search and filters. It works offline. Books
+-- downloaded from Storyteller get Storyteller's details (series, tags,
+-- read-aloud), and Storyteller books not on the device can be shown too.
+-- Covers and details come from KOReader's own cache (the Cover browser
+-- plugin), which reads new books in the background.
 
 local Blitbuffer = require("ffi/blitbuffer")
 local ButtonDialog = require("ui/widget/buttondialog")
@@ -50,8 +52,9 @@ local DEFAULT_SETTINGS = {
     descending = true,
     status = "all",
     hide_finished = false,
-    on_device_only = false,
     readaloud_only = false,
+    storyteller_only = false,
+    include_remote = false,
 }
 
 local function checked(text, on)
@@ -124,34 +127,47 @@ local function fakeCover(entry, max_w, max_h, small)
     }, w, h
 end
 
--- Returns the cover widget and its size.
-local function coverWidget(covers, entry, max_w, max_h, small)
-    local path = covers:cached(entry)
+-- Wraps a decoded image, scaled to fit the box, in a thin border.
+local function framedImage(spec, max_w, max_h)
+    local border = Size.border.thin
+    spec.width = max_w - 2 * border
+    spec.height = max_h - 2 * border
+    spec.scale_factor = 0
+    local widget = ImageWidget:new(spec)
+    widget:getSize() -- decode and scale now, so a bad image fails here
+    -- Re-wrap the scaled bitmap with no box around it, so the border hugs
+    -- the cover. The new widget owns (and frees) the bitmap.
+    local bb = widget._bb
+    widget._bb = nil
+    local image = ImageWidget:new{ image = bb }
+    local size = image:getSize()
+    return FrameContainer:new{
+        bordersize = border,
+        padding = 0,
+        margin = 0,
+        image,
+    }, size.w + 2 * border, size.h + 2 * border
+end
+
+-- Returns the cover widget and its size: the book's own cover from KOReader's
+-- cover cache for a book on the device, else Storyteller's, else a plain one.
+local function coverWidget(library, entry, max_w, max_h, small)
+    if entry.path then
+        local bookinfo = library:bookInfo(entry.path, true, library:coverSpecs())
+        if bookinfo and bookinfo.cover_bb then
+            local ok, widget, w, h = pcall(framedImage, { image = bookinfo.cover_bb }, max_w, max_h)
+            if ok and widget then
+                return widget, w, h
+            end
+            logger.warn("Storyteller library: unreadable cover for", entry.path, widget)
+        end
+    end
+    local covers = library.covers
+    local path = entry.uuid and covers:cached(entry)
     if path then
-        local border = Size.border.thin
-        local ok, image = pcall(function()
-            local widget = ImageWidget:new{
-                file = path,
-                width = max_w - 2 * border,
-                height = max_h - 2 * border,
-                scale_factor = 0,
-                file_do_cache = false,
-            }
-            widget:getSize() -- decode and scale now, so a bad file falls back below
-            -- Re-wrap the scaled bitmap with no box around it, so the border
-            -- hugs the cover. The new widget owns (and frees) the bitmap.
-            local bb = widget._bb
-            widget._bb = nil
-            return ImageWidget:new{ image = bb }
-        end)
-        if ok and image then
-            local size = image:getSize()
-            return FrameContainer:new{
-                bordersize = border,
-                padding = 0,
-                margin = 0,
-                image,
-            }, size.w + 2 * border, size.h + 2 * border
+        local ok, widget, w, h = pcall(framedImage, { file = path, file_do_cache = false }, max_w, max_h)
+        if ok and widget then
+            return widget, w, h
         end
         -- Keep a bad file from being fetched again on every page turn.
         logger.warn("Storyteller library: unreadable cover", path)
@@ -164,7 +180,7 @@ local function coverWidget(covers, entry, max_w, max_h, small)
 end
 
 ---------------------------------------------------------------------------
--- Grid cell: a cover, and under it the progress and whether it is on the device
+-- Grid cell: a cover, and under it the progress
 ---------------------------------------------------------------------------
 
 local GridItem = InputContainer:extend{
@@ -185,7 +201,7 @@ function GridItem:init()
     local footer_h = math.floor(TextWidget:new{ text = "0%", face = face }:getSize().h)
     local box_w = self.width
     local box_h = math.max(1, self.height - footer_h)
-    local cover, cover_w, cover_h = coverWidget(library.covers, self.entry, box_w, box_h, false)
+    local cover, cover_w, cover_h = coverWidget(library, self.entry, box_w, box_h, false)
     self.cover_rect = {
         x = math.floor((box_w - cover_w) / 2),
         y = math.floor((box_h - cover_h) / 2),
@@ -193,15 +209,10 @@ function GridItem:init()
         h = cover_h,
     }
     local footer = HorizontalGroup:new{ align = "center" }
-    if library:isOnDevice(self.entry) then
-        table.insert(footer, IconWidget:new{
-            icon = "check",
-            width = math.floor(footer_h * 0.8),
-            height = math.floor(footer_h * 0.8),
-        })
-        table.insert(footer, HorizontalSpan:new{ width = Size.span.horizontal_small })
-    end
     local progress = LibraryModel.progressText(self.entry)
+    if self.entry.remote then
+        progress = _("Not downloaded")
+    end
     if progress then
         table.insert(footer, TextWidget:new{
             text = progress,
@@ -259,14 +270,18 @@ function ListItem:init()
     local pad = Size.padding.large
     local cover_box_h = row_h - 2 * Size.padding.small
     local cover_box_w = math.floor(cover_box_h * 2 / 3)
-    local cover = coverWidget(library.covers, entry, cover_box_w, cover_box_h, true)
+    local cover = coverWidget(library, entry, cover_box_w, cover_box_h, true)
     local text_w = self.width - cover_box_w - 3 * pad
 
     local details = {}
     local progress = LibraryModel.progressText(entry)
     if progress then table.insert(details, progress) end
     if entry.readaloud then table.insert(details, _("Read-aloud")) end
-    if library:isOnDevice(entry) then table.insert(details, _("Downloaded")) end
+    if entry.remote then
+        table.insert(details, _("Not downloaded"))
+    elseif entry.storyteller then
+        table.insert(details, _("Storyteller"))
+    end
     local second = {}
     if entry.authors then table.insert(second, entry.authors) end
     if entry.series_label then table.insert(second, entry.series_label) end
@@ -561,13 +576,18 @@ end
 
 local Library = {}
 
+-- Folders deeper than this under the home folder are not searched for books.
+local MAX_SCAN_DEPTH = 6
+-- How often to look for book details while KOReader reads them in the background.
+local EXTRACT_POLL_SECONDS = 3
+
 function Library:new(plugin)
     local obj = {
         plugin = plugin,
         covers = Covers:new(plugin),
         entries = {},
+        server_books = nil,
         collections = {},
-        loaded = false,
         loading = false,
         menu = nil,
     }
@@ -602,6 +622,269 @@ function Library:saveSettings()
     for key, value in pairs(self.settings) do copy[key] = value end
     self.plugin.config:set("library", copy)
 end
+
+---------------------------------------------------------------------------
+-- Books on the device
+---------------------------------------------------------------------------
+
+-- KOReader's cover and metadata cache (the Cover browser plugin), if enabled.
+function Library:bookInfoManager()
+    if self._bim == nil then
+        local ok, bim = pcall(require, "bookinfomanager")
+        self._bim = ok and type(bim) == "table" and bim.getBookInfo and bim or false
+    end
+    return self._bim or nil
+end
+
+-- What KOReader has read from the book itself, or nil if not yet read.
+-- With cover_specs, a cover cached smaller than needed counts as missing.
+function Library:bookInfo(path, with_cover, cover_specs)
+    local bim = self:bookInfoManager()
+    if not bim then return nil end
+    local ok, info = pcall(bim.getBookInfo, bim, path, with_cover)
+    if not ok or type(info) ~= "table" then
+        if with_cover then self:wantDetails(path, cover_specs) end
+        return nil
+    end
+    if with_cover then
+        if self:coverNeeded(info) then
+            if info.cover_bb then info.cover_bb:free() end
+            info.cover_bb = nil
+            self:wantDetails(path, cover_specs)
+        end
+    end
+    return info
+end
+
+-- True when KOReader has not read a book's cover yet, or keeps it smaller
+-- than the grid needs.
+function Library:coverNeeded(info)
+    if not info.cover_fetched then return true end
+    if not info.has_cover then return false end
+    local bim = self:bookInfoManager()
+    local ok, invalid = pcall(bim.isCachedCoverInvalid, info, self:coverSpecs())
+    return ok and invalid and true or false
+end
+
+function Library:wantDetails(path, cover_specs)
+    -- Ask once per file and session, so a book KOReader cannot read is not
+    -- asked for again and again.
+    self.tried = self.tried or {}
+    if self.tried[path] then return end
+    self.wanted = self.wanted or {}
+    if not self.wanted[path] then
+        self.wanted[path] = cover_specs or self:coverSpecs()
+        table.insert(self.wanted, path)
+    end
+end
+
+-- Cover size kept in KOReader's cache: a grid cell in portrait, the largest
+-- the view draws. The same size is asked for and checked, so a cached cover
+-- is never taken for too small and read again.
+function Library:coverSpecs()
+    if not self._cover_specs then
+        local w = math.min(Screen:getWidth(), Screen:getHeight())
+        local h = math.max(Screen:getWidth(), Screen:getHeight())
+        self._cover_specs = {
+            max_cover_w = math.floor(w / 3),
+            max_cover_h = math.floor(h / 3),
+        }
+    end
+    return self._cover_specs
+end
+
+-- Book files under the home folder and the Storyteller download folder.
+function Library:scanFiles()
+    local lfs = require("libs/libkoreader-lfs")
+    local ok_reg, DocumentRegistry = pcall(require, "document/documentregistry")
+    local roots = {}
+    local seen_roots = {}
+    local function addRoot(dir)
+        if type(dir) == "string" and dir ~= "" and not seen_roots[dir]
+                and lfs.attributes(dir, "mode") == "directory" then
+            seen_roots[dir] = true
+            table.insert(roots, dir)
+        end
+    end
+    addRoot(G_reader_settings:readSetting("home_dir"))
+    addRoot(self.plugin.config:get("download_dir"))
+    if #roots == 0 then
+        addRoot(require("apps/filemanager/filemanagerutil").getDefaultDir())
+    end
+    local files, seen = {}, {}
+    local function walk(dir, depth)
+        local ok, iter, dir_obj = pcall(lfs.dir, dir)
+        if not ok then return end
+        for name in iter, dir_obj do
+            if name ~= "." and name ~= ".." and name:sub(1, 1) ~= "." then
+                local path = dir .. "/" .. name
+                local attributes = lfs.attributes(path)
+                if attributes and attributes.mode == "directory" then
+                    if depth < MAX_SCAN_DEPTH and not name:match("%.sdr$") then
+                        walk(path, depth + 1)
+                    end
+                elseif attributes and attributes.mode == "file" and not seen[path]
+                        and not name:match("%.storyteller%.tmp$")
+                        and (not ok_reg or DocumentRegistry:hasProvider(path)) then
+                    seen[path] = true
+                    table.insert(files, {
+                        path = path,
+                        filename = name,
+                        mtime = attributes.modification,
+                    })
+                end
+            end
+        end
+    end
+    for _, root in ipairs(roots) do
+        walk(root, 1)
+    end
+    return files
+end
+
+local function splitLines(text)
+    local list = {}
+    if type(text) ~= "string" then return list end
+    for line in text:gmatch("[^\n]+") do
+        table.insert(list, line)
+    end
+    return list
+end
+
+-- KOReader's own reading status and progress for a file.
+local function readingState(path)
+    local ok, BookList = pcall(require, "ui/widget/booklist")
+    if ok and BookList and BookList.getBookInfo then
+        local okinfo, info = pcall(BookList.getBookInfo, path)
+        if okinfo and type(info) == "table" then
+            if not info.been_opened then return "new" end
+            return info.status or "reading", info.percent_finished
+        end
+    end
+    local DocSettings = require("docsettings")
+    if not DocSettings:hasSidecarFile(path) then return "new" end
+    local settings = DocSettings:open(path)
+    local summary = settings:readSetting("summary")
+    return summary and summary.status or "reading", settings:readSetting("percent_finished")
+end
+
+local function historyTimes()
+    local times = {}
+    local ok, ReadHistory = pcall(require, "readhistory")
+    if ok and type(ReadHistory) == "table" and type(ReadHistory.hist) == "table" then
+        for _, item in ipairs(ReadHistory.hist) do
+            if type(item) == "table" and item.file and item.time then
+                times[item.file] = item.time
+            end
+        end
+    end
+    return times
+end
+
+-- Builds the entries: every book file on the device, with Storyteller's
+-- details for books downloaded from it, then Storyteller books that are not
+-- on the device (shown only when asked for).
+function Library:loadEntries()
+    local Sidecar = require("st_sidecar")
+    local config = self.plugin.config
+    local server_url, user_id = config:get("server_url"), config:get("user_id")
+    local by_uuid = {}
+    for _, book in ipairs(self.server_books or {}) do
+        if type(book) == "table" and book.uuid then by_uuid[book.uuid] = book end
+    end
+    local history = historyTimes()
+    local entries, local_uuids = {}, {}
+    self.missing_details = 0
+    for _, file in ipairs(self:scanFiles()) do
+        local info = self:bookInfo(file.path, false)
+        local meta
+        if info and info.has_meta then
+            meta = {
+                title = info.title,
+                authors = splitLines(info.authors),
+                series = info.series,
+                series_index = info.series_index,
+                keywords = splitLines(info.keywords),
+                language = info.language,
+            }
+        elseif not info and self:bookInfoManager() then
+            self.missing_details = self.missing_details + 1
+            self:wantDetails(file.path)
+        end
+        if info and not info.ignore_cover and self:coverNeeded(info) then
+            self:wantDetails(file.path)
+        end
+        local status, percent = readingState(file.path)
+        local record = {
+            path = file.path,
+            filename = file.filename,
+            mtime = file.mtime,
+            meta = meta,
+            status = status,
+            percent = percent,
+            last_open = history[file.path],
+        }
+        local okside, sidecar = pcall(Sidecar.read, Sidecar, file.path)
+        if okside and type(sidecar) == "table" and sidecar.book_uuid
+                and sidecar.server_url == server_url and sidecar.user_id == user_id then
+            record.format = sidecar.format
+            record.server = by_uuid[sidecar.book_uuid]
+            local_uuids[sidecar.book_uuid] = true
+        end
+        local okentry, entry = pcall(LibraryModel.localEntry, record)
+        if okentry then
+            table.insert(entries, entry)
+        else
+            logger.warn("Storyteller library: skipped", file.path, entry)
+        end
+    end
+    for uuid, book in pairs(by_uuid) do
+        if not local_uuids[uuid] and Models.hasDownloadableFormat(book) then
+            table.insert(entries, LibraryModel.remoteEntry(book))
+        end
+    end
+    self.entries = entries
+end
+
+-- Asks KOReader to read the details and covers of books it has not read
+-- yet, in the background, and redraws as they come in.
+function Library:extractWanted()
+    local bim = self:bookInfoManager()
+    local wanted = self.wanted
+    if not bim or not wanted or #wanted == 0 or self.extracting then return end
+    local files = {}
+    self.tried = self.tried or {}
+    for _, path in ipairs(wanted) do
+        self.tried[path] = true
+        table.insert(files, { filepath = path, cover_specs = wanted[path] })
+    end
+    self.wanted = nil
+    local ok, launched = pcall(bim.extractInBackground, bim, files)
+    if not ok or launched == false then return end
+    self.extracting = true
+    local menu = self.menu
+    local function poll()
+        if self.menu ~= menu then
+            self.extracting = false
+            return
+        end
+        local still = bim:isExtractingInBackground()
+        if not still then self.extracting = false end
+        self:loadEntries()
+        self:rebuild(true)
+        if still then
+            UIManager:scheduleIn(EXTRACT_POLL_SECONDS, poll)
+        else
+            -- Books found missing while this batch ran.
+            UIManager:nextTick(function() self:extractWanted() end)
+        end
+    end
+    UIManager:scheduleIn(EXTRACT_POLL_SECONDS, poll)
+end
+
+---------------------------------------------------------------------------
+-- Storyteller's list (optional: adds details and books not on the device)
+---------------------------------------------------------------------------
 
 function Library:cachePath()
     return DataStorage:getDataDir() .. "/cache/storyteller-library.json"
@@ -644,36 +927,65 @@ function Library:writeCache(books, collections)
     end
 end
 
-function Library:setData(books, collections)
-    self.entries = LibraryModel.entries(books)
-    self.collections = type(collections) == "table" and collections or {}
-    self.loaded = true
-    self:refreshDeviceState()
+function Library:linked()
+    local config = self.plugin.config
+    config:repairAuthState()
+    return config:isLoggedIn()
 end
 
--- Which books already have an up-to-date download in the download folder.
-function Library:refreshDeviceState()
-    self.on_device = {}
-    local downloader = self.plugin.downloader
-    local dir = downloader:defaultDir()
-    if type(dir) ~= "string" or dir == "" then return end
-    local names = downloader:listDirNames(dir)
-    for _, entry in ipairs(self.entries) do
-        for _, format in ipairs({ "readaloud", "ebook" }) do
-            if Models.isDownloadableRelation(entry.book, format) then
-                local ok, path, state = pcall(downloader.findExisting, downloader, entry.book, format, dir, names)
-                if ok and path and (state == "fresh" or state == "stale") then
-                    self.on_device[entry.uuid] = path
-                    break
-                end
+-- Updates Storyteller's list in the background. It never turns Wi-Fi on by
+-- itself; the menu's Refresh does.
+function Library:refresh(prompt)
+    local menu = self.menu
+    if not menu or self.loading or not self:linked() then return end
+    if not prompt and not NetworkMgr:isConnected() then return end
+    local config = self.plugin.config
+    local server_url, user_id = config:get("server_url"), config:get("user_id")
+    local function finish(ok)
+        self.loading = false
+        if self.menu == menu then
+            self:loadEntries()
+            self:rebuild(true)
+            if not ok and prompt then
+                UIManager:show(InfoMessage:new{ text = _("Failed to load Storyteller library data.") })
             end
         end
     end
+    local function load()
+        local books = self.plugin.api:listBooks()
+        if not books.ok then
+            self.plugin.log:warn("library_view_load_failed", { books = books.kind })
+            finish(false)
+            return
+        end
+        local collections = self.plugin.api:listCollections()
+        if config:get("server_url") ~= server_url or config:get("user_id") ~= user_id then
+            return
+        end
+        local collection_list = collections.ok and type(collections.data) == "table" and collections.data or {}
+        self.server_books = books.data
+        self.collections = collection_list
+        self:writeCache(books.data, collection_list)
+        finish(true)
+    end
+    self.loading = true
+    local options = { owner = self, key = "library", guard = self:menuGuard(menu) }
+    local started
+    if prompt then
+        self.plugin.api:whenConnected(load, options)
+        started = true
+    else
+        started = self.plugin.api:run(load, options)
+    end
+    if not started then
+        self.loading = false
+    end
+    self:updateSubtitle()
 end
 
-function Library:isOnDevice(entry)
-    return self.on_device ~= nil and self.on_device[entry.uuid] ~= nil
-end
+---------------------------------------------------------------------------
+-- The view
+---------------------------------------------------------------------------
 
 function Library:buildRows()
     local settings = self.settings
@@ -684,10 +996,10 @@ function Library:buildRows()
         status = settings.status,
         hide_finished = settings.hide_finished,
         readaloud_only = settings.readaloud_only,
+        storyteller_only = settings.storyteller_only,
+        include_remote = settings.include_remote,
         collection = settings.collection,
-        series = self.series_filter and self.series_filter.uuid,
-        on_device_only = settings.on_device_only,
-        is_on_device = function(entry) return self:isOnDevice(entry) end,
+        series = self.series_filter and self.series_filter.key,
     })
     if settings.view == "list" then
         return LibraryModel.withHeadings(entries, settings.sort), #entries
@@ -723,24 +1035,33 @@ function Library:subtitle(count)
     end
     if self.settings.hide_finished then table.insert(parts, _("unread")) end
     if self.settings.readaloud_only then table.insert(parts, _("read-aloud")) end
-    if self.settings.on_device_only then table.insert(parts, _("downloaded")) end
+    if self.settings.storyteller_only then table.insert(parts, _("Storyteller")) end
+    if self.settings.include_remote then table.insert(parts, _("with books not downloaded")) end
     if self.loading then table.insert(parts, _("updating…")) end
+    if self.extracting or (self.wanted and #self.wanted > 0) then
+        table.insert(parts, _("reading book details…"))
+    end
     return table.concat(parts, " · ")
+end
+
+function Library:updateSubtitle()
+    local menu = self.menu
+    if menu and menu.title_bar then
+        local _rows, count = self:buildRows()
+        menu.title_bar:setSubTitle(self:subtitle(count))
+    end
 end
 
 function Library:hasFilters()
     local s = self.settings
     return (self.query and self.query ~= "") or self.series_filter ~= nil or s.collection ~= nil
-        or s.status ~= "all" or s.hide_finished or s.readaloud_only or s.on_device_only
+        or s.status ~= "all" or s.hide_finished or s.readaloud_only or s.storyteller_only
+        or s.include_remote
 end
 
 function Library:emptyText()
-    if not self.loaded then
-        return self.loading and _("Loading your Storyteller library…")
-            or _("Your Storyteller library has not been loaded yet. Connect to Wi-Fi and tap Refresh in the menu.")
-    end
     if #self.entries == 0 then
-        return _("No downloadable books found on your Storyteller server.")
+        return _("No books found in your home folder.")
     end
     if self.settings.sort == "recent" and not self:hasFilters() then
         return _("No books have been read yet.")
@@ -748,7 +1069,7 @@ function Library:emptyText()
     return _("No books match. Open the menu at the top left to change the search or filters.")
 end
 
--- Rebuilds the visible list; keep_page keeps the reader on the same page.
+-- Rebuilds the visible list; keep_page keeps the same page.
 function Library:rebuild(keep_page)
     local menu = self.menu
     if not menu then return end
@@ -763,12 +1084,6 @@ function Library:rebuild(keep_page)
 end
 
 function Library:open()
-    local config = self.plugin.config
-    config:repairAuthState()
-    if not config:isLoggedIn() then
-        UIManager:show(InfoMessage:new{ text = _("Link this device to Storyteller first, in the Storyteller menu.") })
-        return
-    end
     if self.menu then
         UIManager:close(self.menu)
         self.menu = nil
@@ -776,18 +1091,18 @@ function Library:open()
     self.settings = self:loadSettings()
     self.query = nil
     self.series_filter = nil
-    if not self.loaded then
+    if self.server_books == nil and self:linked() then
         local cache = self:readCache()
         if cache then
-            self:setData(cache.books, cache.collections)
+            self.server_books = cache.books
+            self.collections = type(cache.collections) == "table" and cache.collections or {}
         end
-    else
-        self:refreshDeviceState()
     end
+    self:loadEntries()
     local rows, count = self:buildRows()
     local menu = LibraryMenu:new{
         library = self,
-        title = _("Storyteller library"),
+        title = _("Library"),
         subtitle = self:subtitle(count),
         item_table = rows,
         search_callback = function(text) self:applySearch(text) end,
@@ -797,23 +1112,15 @@ function Library:open()
     end
     self.menu = menu
     UIManager:show(menu)
-    -- With a saved library, update only if Wi-Fi is already on; never prompt.
-    if self.loaded then
-        if NetworkMgr:isConnected() then
-            self:refresh(false)
-        end
-    else
-        self:refresh(true)
-    end
+    -- Storyteller's details come from the copy kept on the device; update it
+    -- only when Wi-Fi is already on.
+    self:refresh(false)
 end
 
 function Library:onMenuClosed(menu)
-    local simpleui = package.loaded["screens/sui_storyteller"]
-    if type(simpleui) == "table" and simpleui._instance == menu then
-        simpleui._instance = nil
-    end
     if self.menu == menu then
         self.menu = nil
+        self.extracting = false
         require("st_async"):cancel(self)
     end
 end
@@ -822,69 +1129,35 @@ function Library:menuGuard(menu)
     return function() return self.menu == menu end
 end
 
-function Library:refresh(prompt)
-    local menu = self.menu
-    if not menu or self.loading then return end
-    local config = self.plugin.config
-    local server_url, user_id = config:get("server_url"), config:get("user_id")
-    local function finish(ok)
-        self.loading = false
-        if self.menu == menu then
-            self:rebuild(true)
-        end
-        if not ok and self.menu == menu and not self.loaded then
-            UIManager:show(InfoMessage:new{ text = _("Failed to load Storyteller library data.") })
-        end
-    end
-    local function load()
-        local books = self.plugin.api:listBooks()
-        if not books.ok then
-            self.plugin.log:warn("library_view_load_failed", { books = books.kind })
-            finish(false)
-            return
-        end
-        local collections = self.plugin.api:listCollections()
-        if config:get("server_url") ~= server_url or config:get("user_id") ~= user_id then
-            return
-        end
-        local collection_list = collections.ok and type(collections.data) == "table" and collections.data or {}
-        self:setData(books.data, collection_list)
-        self:writeCache(books.data, collection_list)
-        finish(true)
-    end
-    self.loading = true
-    if menu.title_bar then
-        local _rows, count = self:buildRows()
-        menu.title_bar:setSubTitle(self:subtitle(count))
-    end
-    local options = { owner = self, key = "library", guard = self:menuGuard(menu) }
-    local started
-    if prompt then
-        self.plugin.api:whenConnected(load, options)
-        started = true
-    else
-        started = self.plugin.api:run(load, options)
-    end
-    if not started then
-        self.loading = false
-    end
-end
-
+-- After a page is drawn: read details KOReader lacks, and fetch Storyteller
+-- covers for books that have none of their own.
 function Library:onPageShown()
     local menu = self.menu
     if not menu then return end
-    local entries = menu:currentEntries()
-    if #entries == 0 or not NetworkMgr:isConnected() then return end
-    -- Let the page draw first; then fetch what is missing and redraw it.
     UIManager:nextTick(function()
         if self.menu ~= menu then return end
-        self.covers:fetch(entries, self, self:menuGuard(menu), function(fetched)
+        self:extractWanted()
+        if not self:linked() or not NetworkMgr:isConnected() then return end
+        local need = {}
+        for _, entry in ipairs(menu:currentEntries()) do
+            if entry.uuid and (entry.remote or not self:hasOwnCover(entry)) then
+                table.insert(need, entry)
+            end
+        end
+        if #need == 0 then return end
+        self.covers:fetch(need, self, self:menuGuard(menu), function(fetched)
             if fetched > 0 and self.menu == menu then
-                for _, entry in ipairs(entries) do entry._cover_path = nil end
+                for _, entry in ipairs(need) do entry._cover_path = nil end
                 menu:updateItems(1, true)
             end
         end)
     end)
+end
+
+function Library:hasOwnCover(entry)
+    if not entry.path then return false end
+    local info = self:bookInfo(entry.path, false)
+    return info ~= nil and (info.has_cover and true or not info.cover_fetched)
 end
 
 ---------------------------------------------------------------------------
@@ -892,87 +1165,76 @@ end
 ---------------------------------------------------------------------------
 
 function Library:openBook(entry, format)
-    self.plugin.downloader:selectAndOpen(entry.book, format, { direct = true })
-end
-
-function Library:bookDetails(entry)
-    local lines = { entry.title }
-    local function add(label, value)
-        if value and value ~= "" then
-            table.insert(lines, label .. ": " .. value)
-        end
+    if entry.path and not format then
+        require("apps/reader/readerui"):showReader(entry.path)
+        return
     end
-    add(_("Author"), entry.authors)
-    add(_("Narrator"), entry.narrators)
-    add(_("Series"), entry.series_label)
-    add(_("Tags"), #entry.tags > 0 and table.concat(entry.tags, ", ") or nil)
-    add(_("Status"), entry.status and LibraryModel.STATUS_FILTER_LABELS[entry.status] or _("To read"))
-    add(_("Progress"), entry.progress and (tostring(math.floor(entry.progress * 100 + 0.5)) .. "%") or nil)
-    if entry.read_ts > 0 then add(_("Last read"), Models.formatTimestamp(entry.read_ts)) end
-    if entry.created > 0 then add(_("Added"), os.date("%Y-%m-%d", entry.created)) end
-    local formats = {}
-    if entry.ebook then table.insert(formats, _("ebook")) end
-    if entry.readaloud then table.insert(formats, _("read-aloud")) end
-    if entry.audiobook then table.insert(formats, _("audiobook")) end
-    add(_("Formats"), table.concat(formats, ", "))
-    add(_("On this device"), self.on_device and self.on_device[entry.uuid])
-    UIManager:show(TextViewer:new{
-        title = entry.title,
-        text = table.concat(lines, "\n"),
-    })
+    if entry.book then
+        self.plugin.downloader:selectAndOpen(entry.book, format, { direct = true })
+    end
 end
 
 function Library:showBookMenu(entry)
     local dialog
+    local function close() UIManager:close(dialog) end
     local buttons = {
         {{
-            text = self:isOnDevice(entry) and _("Open") or _("Download and open"),
+            text = entry.remote and _("Download and open") or _("Open"),
             callback = function()
-                UIManager:close(dialog)
+                close()
                 self:openBook(entry)
             end,
         }},
     }
-    if entry.readaloud and entry.ebook then
+    if entry.book and Models.isDownloadableRelation(entry.book, "readaloud")
+            and Models.isDownloadableRelation(entry.book, "ebook") then
         table.insert(buttons, {
             {
-                text = _("Read-aloud version"),
+                text = checked(_("Read-aloud version"), entry.path ~= nil and entry.readaloud),
                 callback = function()
-                    UIManager:close(dialog)
+                    close()
                     self:openBook(entry, "readaloud")
                 end,
             },
             {
-                text = _("Ebook version"),
+                text = checked(_("Ebook version"), entry.path ~= nil and not entry.readaloud),
                 callback = function()
-                    UIManager:close(dialog)
+                    close()
                     self:openBook(entry, "ebook")
                 end,
             },
         })
     end
-    local more = {
-        {
-            text = _("Details"),
-            callback = function()
-                UIManager:close(dialog)
-                self:bookDetails(entry)
-            end,
-        },
-    }
-    if entry.series_uuid then
+    if entry.path then
+        local ok, filemanagerutil = pcall(require, "apps/filemanager/filemanagerutil")
+        if ok and filemanagerutil.genStatusButtonsRow then
+            table.insert(buttons, filemanagerutil.genStatusButtonsRow(entry.path, function()
+                close()
+                self:loadEntries()
+                self:rebuild(true)
+            end))
+        end
+    end
+    local more = {}
+    if entry.path then
+        local ok, filemanagerutil = pcall(require, "apps/filemanager/filemanagerutil")
+        if ok and filemanagerutil.genBookInformationButton then
+            table.insert(more, filemanagerutil.genBookInformationButton(entry.path, nil, close))
+        end
+    end
+    if entry.series_key then
         table.insert(more, {
             text = _("Show series"),
             callback = function()
-                UIManager:close(dialog)
-                self.series_filter = { uuid = entry.series_uuid, name = entry.series_name }
+                close()
+                self.series_filter = { key = entry.series_key, name = entry.series_name }
                 self.settings.sort = "series"
                 self.settings.descending = false
                 self:rebuild()
             end,
         })
     end
-    table.insert(buttons, more)
+    if #more > 0 then table.insert(buttons, more) end
     dialog = ButtonDialog:new{
         title = entry.authors and (entry.title .. "\n" .. entry.authors) or entry.title,
         title_align = "center",
@@ -1086,7 +1348,7 @@ function Library:showCollectionMenu()
         }})
     end
     dialog = ButtonDialog:new{
-        title = _("Collection"),
+        title = _("Storyteller collection"),
         title_align = "center",
         buttons = buttons,
         rows_per_page = 8,
@@ -1102,24 +1364,33 @@ function Library:clearFilters()
         s.collection = nil
         s.hide_finished = false
         s.readaloud_only = false
-        s.on_device_only = false
+        s.storyteller_only = false
+        s.include_remote = false
     end)
 end
 
 function Library:showOptions()
     local dialog
     local s = self.settings
+    local linked = self:linked()
     local function act(fn)
         return function()
             UIManager:close(dialog)
             fn()
         end
     end
+    local function toggle(key)
+        return act(function() self:change(function(x) x[key] = not x[key] end) end)
+    end
     local collection = s.collection and self:collectionName(s.collection)
     local buttons = {
         {
             { text = _("Search…"), callback = act(function() self:showSearch() end) },
-            { text = _("Refresh"), callback = act(function() self:refresh(true) end) },
+            { text = _("Refresh"), callback = act(function()
+                self:loadEntries()
+                self:rebuild(true)
+                self:refresh(true)
+            end) },
         },
         {
             { text = checked(_("Grid"), s.view == "grid"),
@@ -1136,33 +1407,29 @@ function Library:showOptions()
         {
             { text = T(_("Show: %1"), LibraryModel.STATUS_FILTER_LABELS[s.status]),
               callback = act(function() self:showStatusMenu() end) },
-            { text = T(_("Collection: %1"), collection or _("all")),
-              callback = act(function() self:showCollectionMenu() end) },
-        },
-        {
-            { text = checked(_("Hide read books"), s.hide_finished),
-              callback = act(function() self:change(function(x) x.hide_finished = not x.hide_finished end) end) },
-            { text = checked(_("Downloaded only"), s.on_device_only),
-              callback = act(function() self:change(function(x) x.on_device_only = not x.on_device_only end) end) },
-        },
-        {
-            { text = checked(_("Read-aloud only"), s.readaloud_only),
-              callback = act(function() self:change(function(x) x.readaloud_only = not x.readaloud_only end) end) },
-            { text = _("Clear filters"), enabled = self:hasFilters() and true or false,
-              callback = act(function() self:clearFilters() end) },
-        },
-        {
-            { text = _("Classic list"), callback = act(function()
-                if self.menu then self.menu:onCloseAllMenus() end
-                self.plugin.browser:open()
-            end) },
-            { text = _("Close"), callback = act(function()
-                if self.menu then self.menu:onCloseAllMenus() end
-            end) },
+            { text = checked(_("Hide read books"), s.hide_finished), callback = toggle("hide_finished") },
         },
     }
+    if linked then
+        table.insert(buttons, {
+            { text = checked(_("Storyteller books only"), s.storyteller_only), callback = toggle("storyteller_only") },
+            { text = checked(_("Read-aloud only"), s.readaloud_only), callback = toggle("readaloud_only") },
+        })
+        table.insert(buttons, {
+            { text = T(_("Collection: %1"), collection or _("all")),
+              callback = act(function() self:showCollectionMenu() end) },
+            { text = checked(_("Books not downloaded"), s.include_remote), callback = toggle("include_remote") },
+        })
+    end
+    table.insert(buttons, {
+        { text = _("Clear filters"), enabled = self:hasFilters() and true or false,
+          callback = act(function() self:clearFilters() end) },
+        { text = _("Close"), callback = act(function()
+            if self.menu then self.menu:onCloseAllMenus() end
+        end) },
+    })
     dialog = ButtonDialog:new{
-        title = _("Storyteller library"),
+        title = _("Library"),
         title_align = "center",
         buttons = buttons,
     }

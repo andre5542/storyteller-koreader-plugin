@@ -82,8 +82,15 @@ local function nameList(list)
     return names
 end
 
--- "Ursula K. Le Guin" -> "Le Guin, Ursula K." is not something a split can
--- know, so Storyteller's own "file as" wins whenever the server sends it.
+local PARTICLES = {
+    ["de"] = true, ["du"] = true, ["des"] = true, ["la"] = true, ["le"] = true,
+    ["van"] = true, ["von"] = true, ["der"] = true, ["den"] = true, ["di"] = true,
+    ["da"] = true, ["del"] = true, ["della"] = true, ["dos"] = true, ["st."] = true,
+    ["saint"] = true, ["ten"] = true, ["ter"] = true,
+}
+
+-- Storyteller's own "file as" wins whenever the server sends it; otherwise
+-- the last word, with any particle before it, is the last name.
 local function lastFirst(author)
     if type(author) ~= "table" then
         return nil
@@ -98,10 +105,19 @@ local function lastFirst(author)
     if name:find(",", 1, true) then
         return name
     end
-    local first, last = name:match("^(.-)%s+(%S+)$")
-    if not first or first == "" then
+    local words = {}
+    for word in name:gmatch("%S+") do table.insert(words, word) end
+    if #words < 2 then
         return name
     end
+    -- "Ursula K. Le Guin", "Antoine de Saint-Exupéry": a particle before
+    -- the last word belongs to the last name.
+    local split = #words
+    while split > 2 and PARTICLES[lower(words[split - 1])] do
+        split = split - 1
+    end
+    local first = table.concat(words, " ", 1, split - 1)
+    local last = table.concat(words, " ", split)
     return last .. ", " .. first
 end
 
@@ -201,14 +217,118 @@ function LibraryModel.entry(book)
         audiobook = type(book.audiobook) == "table",
         cover_sha = coverSha(book),
     }
+    entry.key = book.uuid
+    entry.collections = {}
+    if type(book.collections) == "table" then
+        for _, relation in ipairs(book.collections) do
+            if type(relation) == "table" and relation.uuid then
+                table.insert(entry.collections, relation.uuid)
+            end
+        end
+    end
+    LibraryModel.finish(entry)
+    return entry
+end
+
+-- Fills the keys every entry needs once its fields are set.
+function LibraryModel.finish(entry)
+    entry.series_key = entry.series_uuid or (entry.series_name and lower(entry.series_name)) or nil
     entry.title_key = lower(entry.title)
     entry.finished = entry.status == "read"
     entry.series_label = entry.series_name and (entry.series_position
         and (entry.series_name .. " #" .. formatPosition(entry.series_position))
         or entry.series_name) or nil
     local search = { entry.title, entry.authors or "", entry.narrators or "", entry.series_name or "",
-        table.concat(tags, " ") }
+        table.concat(entry.tags or {}, " ") }
     entry.search_text = lower(table.concat(search, "\n"))
+    return entry
+end
+
+local LOCAL_STATUS = {
+    complete = "read",
+    reading = "reading",
+    abandoned = "reading",
+}
+
+-- A book file on the device. record holds what KOReader knows about it:
+--   path, filename, mtime (seconds), meta (title, authors, series,
+--   series_index, keywords, language from the book itself), status and
+--   percent (KOReader's own progress, status "new" if never opened),
+--   last_open (seconds, from History), and for books downloaded from
+--   Storyteller, server (the server's book) and format.
+-- Storyteller's details win for names, series and tags; this device's
+-- progress wins over the server's once the book has been opened here.
+function LibraryModel.localEntry(record)
+    local entry
+    if type(record.server) == "table" then
+        entry = LibraryModel.entry(record.server)
+        entry.uuid = record.server.uuid
+    else
+        local meta = record.meta or {}
+        local authors = {}
+        for _, name in ipairs(meta.authors or {}) do
+            if nonEmpty(name) then table.insert(authors, { name = trim(name) }) end
+        end
+        local author = authors[1]
+        local tags = {}
+        for _, tag in ipairs(meta.keywords or {}) do
+            if nonEmpty(tag) then table.insert(tags, trim(tag)) end
+        end
+        local series_position = tonumber(meta.series_index)
+        local title = nonEmpty(meta.title) and trim(meta.title)
+            or tostring(record.filename or "Untitled"):gsub("%.[^.]+$", "")
+        entry = {
+            title = title,
+            authors = #authors > 0 and table.concat(nameList(authors), ", ") or nil,
+            author_first = author and author.name or nil,
+            author_last = lastFirst(author),
+            series_name = nonEmpty(meta.series) and trim(meta.series) or nil,
+            series_position = series_position,
+            genre = tags[1],
+            tags = tags,
+            read_ts = 0,
+            collections = {},
+            ebook = true,
+            readaloud = false,
+            audiobook = false,
+        }
+        entry.series_label = entry.series_name and (series_position
+            and (entry.series_name .. " #" .. formatPosition(series_position))
+            or entry.series_name) or nil
+    end
+    entry.key = record.path
+    entry.path = record.path
+    entry.remote = false
+    entry.storyteller = type(record.server) == "table" or record.format ~= nil
+    entry.created = tonumber(record.mtime) or 0
+    if record.format then
+        entry.readaloud = record.format == "readaloud"
+        entry.ebook = record.format ~= "readaloud"
+    end
+    local opened = record.status ~= nil and record.status ~= "new"
+    if opened then
+        entry.status = LOCAL_STATUS[record.status] or "reading"
+        if tonumber(record.percent) then
+            local value = tonumber(record.percent)
+            entry.progress = value < 0 and 0 or (value > 1 and 1 or value)
+        end
+    end
+    if tonumber(record.last_open) and record.last_open * 1000 > (entry.read_ts or 0) then
+        entry.read_ts = record.last_open * 1000
+    end
+    entry.finished = entry.status == "read"
+    LibraryModel.finish(entry)
+    local search = { entry.title, entry.authors or "", entry.narrators or "", entry.series_name or "",
+        table.concat(entry.tags or {}, " "), tostring(record.filename or "") }
+    entry.search_text = lower(table.concat(search, "\n"))
+    return entry
+end
+
+-- A Storyteller book that is not on the device.
+function LibraryModel.remoteEntry(book)
+    local entry = LibraryModel.entry(book)
+    entry.remote = true
+    entry.storyteller = true
     return entry
 end
 
@@ -233,24 +353,16 @@ local function queryWords(query)
     return words
 end
 
-local function inRelation(relations, uuid)
-    if type(relations) ~= "table" then
-        return false
-    end
-    for _, relation in ipairs(relations) do
-        if type(relation) == "table" and relation.uuid == uuid then
-            return true
-        end
+local function listHas(list, value)
+    for _, item in ipairs(list or {}) do
+        if item == value then return true end
     end
     return false
 end
 
-local function inCollection(book, uuid)
-    return inRelation(book.collections, uuid)
-end
-
--- options: query, status ("all" etc.), hide_finished, on_device_only,
--- readaloud_only, collection and series (uuids), and is_on_device(entry) for on_device_only.
+-- options: query, status ("all" etc.), hide_finished, readaloud_only,
+-- storyteller_only, include_remote (Storyteller books not on the device),
+-- collection (uuid) and series (an entry's series_key).
 function LibraryModel.filter(entries, options)
     options = options or {}
     local words = queryWords(options.query or "")
@@ -269,10 +381,16 @@ function LibraryModel.filter(entries, options)
         if keep and options.readaloud_only and not entry.readaloud then
             keep = false
         end
-        if keep and options.collection and not inCollection(entry.book, options.collection) then
+        if keep and options.collection and not listHas(entry.collections, options.collection) then
             keep = false
         end
-        if keep and options.series and not inRelation(entry.book.series, options.series) then
+        if keep and options.series and entry.series_key ~= options.series then
+            keep = false
+        end
+        if keep and entry.remote and not options.include_remote then
+            keep = false
+        end
+        if keep and options.storyteller_only and not entry.storyteller then
             keep = false
         end
         if keep then
@@ -282,9 +400,6 @@ function LibraryModel.filter(entries, options)
                     break
                 end
             end
-        end
-        if keep and options.on_device_only then
-            keep = options.is_on_device and options.is_on_device(entry) or false
         end
         if keep then
             table.insert(result, entry)
@@ -333,7 +448,7 @@ local function tieBreak(sort, a, b)
     if a.title_key ~= b.title_key then
         return a.title_key < b.title_key
     end
-    return tostring(a.uuid) < tostring(b.uuid)
+    return tostring(a.key or a.uuid) < tostring(b.key or b.uuid)
 end
 
 function LibraryModel.sort(entries, sort, descending)
