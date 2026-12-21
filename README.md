@@ -74,7 +74,7 @@ On a Storyteller server that shows reading and listening stats, the plugin measu
 
 ## Compatibility
 
-Version `1.1.2` (this fork's code says `1.1.2-xpointer-fix`; a release build takes the tag's version) was validated against Storyteller `web-v3.0.0-beta.46`, KOReader KindleHF `v2026.07.2`, and the SimpleUI fork `v2.7.1-storyteller.3`. Storyteller v3 beta still uses the `/api/v2` endpoints used by this plugin.
+Version `1.1.2` was validated against Storyteller `web-v3.0.0-beta.46`, KOReader KindleHF `v2026.07.2`, and the SimpleUI fork `v2.7.1-storyteller.3`. Storyteller v3 beta still uses the `/api/v2` endpoints used by this plugin.
 
 Unsent automatic progress is saved when the book closes or KOReader suspends and retried when that book is reopened. A server URL change requires linking again. Use the final server URL: authenticated redirects are deliberately rejected.
 
@@ -86,6 +86,6 @@ Notes on earlier releases (1.1.2, 1.1.0-alpha) and SimpleUI background loading a
 
 The Storyteller menu has **Plugin updates**: *Check for updates now* and *Check once a day on Wi-Fi*. The plugin asks GitHub for the latest release of the repository set in `st_update.lua` (`Update.REPO`, as `owner/name`), downloads the release's `storyteller.koplugin-*.zip`, keeps the old copy as `plugins/storyteller.koplugin.bak`, swaps the new copy in and offers to restart KOReader. The repository must be public.
 
-To publish a release, push a tag such as `v1.2.0`, or publish a release with a new tag like that from the Releases page. The workflow in `.github/workflows/release.yml` builds the zip, writes the tag's version into `_meta.lua`, and attaches the zip to the release. GitHub Actions must be enabled on the repository (forks start with them off). If a tag was made while they were off, run the Release workflow by hand from the Actions tab with that tag name.
+Releases publish themselves: every merge to `main` that changes the plugin runs `.github/workflows/release.yml`, which runs the tests, builds the zip and publishes the release. The version is the one in `_meta.lua` until it has been released; after that each merge takes the next patch number (1.2.1, 1.2.2, ...). Bump `_meta.lua` for a minor or major version. A tag pushed by hand, or the Release workflow run by hand from the Actions tab, still works. GitHub Actions must be enabled on the repository (forks start with them off).
 
 To roll back by hand: delete `plugins/storyteller.koplugin` and rename `storyteller.koplugin.bak` back to `storyteller.koplugin`.
