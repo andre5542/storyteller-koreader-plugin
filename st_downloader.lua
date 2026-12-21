@@ -195,7 +195,10 @@ function Downloader:showNoFormat()
     UIManager:show(InfoMessage:new{ text = "This book has no downloadable EPUB format." })
 end
 
-function Downloader:selectAndOpen(book, requested_format)
+-- options.direct: download a missing book straight into the download folder
+-- and open it, without the folder question or the "Downloaded to" dialog
+-- (the library view's tap). Stale and same-title cases still ask.
+function Downloader:selectAndOpen(book, requested_format, options)
     local preferred = self.plugin.config:get("preferred_format", "ebook")
     local format = Models.selectFormat(book, preferred, requested_format)
     if not format then
@@ -235,6 +238,10 @@ function Downloader:selectAndOpen(book, requested_format)
         return
     elseif state == "collision" then
         self:promptCollision(book, format, path)
+        return
+    end
+    if options and options.direct then
+        self:download(book, format, self:pathFor(book, format, nil, dir), false, true)
         return
     end
     self:confirm(book, format)
@@ -335,7 +342,7 @@ function Downloader:confirm(book, format, replace_path, forced_path)
     UIManager:show(dialog)
 end
 
-function Downloader:download(book, format, final_path, replacing)
+function Downloader:download(book, format, final_path, replacing, open_when_done)
     if type(book) ~= "table" or type(book.uuid) ~= "string" or book.uuid == "" then
         UIManager:show(InfoMessage:new{ text = "Download failed." })
         return
@@ -417,7 +424,11 @@ function Downloader:download(book, format, final_path, replacing)
             return
         end
         close_dialog()
-        self:downloaded(final_path)
+        if open_when_done then
+            ReaderUI:showReader(final_path)
+        else
+            self:downloaded(final_path)
+        end
     end, {owner=self,key="download"})
 end
 

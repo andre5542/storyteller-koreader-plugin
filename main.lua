@@ -50,6 +50,12 @@ function Storyteller:init()
 end
 
 function Storyteller:onDispatcherRegisterActions()
+    Dispatcher:registerAction("storyteller_library", {
+        category = "none",
+        event = "StorytellerLibrary",
+        title = _("Library (books on this device)"),
+        general = true,
+    })
     Dispatcher:registerAction("storyteller_push_progress", {
         category = "none",
         event = "StorytellerPushProgress",
@@ -89,6 +95,7 @@ function Storyteller:getMenuItems()
     self.config:repairAuthState()
     if not self.config:isLoggedIn() then
         return {
+            self:libraryMenuItem(),
             {
                 text = _("Set server URL"),
                 callback = function()
@@ -106,12 +113,14 @@ function Storyteller:getMenuItems()
         }
     end
     return {
+        self:libraryMenuItem(),
         {
             text = _("Browse books"),
             callback = function()
                 self.browser:open()
             end,
         },
+
         {
             text = _("Push reading position"),
             enabled_func = function() return self:isDocumentOpen() end,
@@ -213,6 +222,24 @@ function Storyteller:getMenuItems()
             separator = true,
         },
         self:updateMenuItem(),
+    }
+end
+
+-- The library view loads its UI code only when first opened.
+function Storyteller:getLibrary()
+    if not self.library then
+        self.library = require("st_library"):new(self)
+    end
+    return self.library
+end
+
+function Storyteller:libraryMenuItem()
+    return {
+        text = _("Library"),
+        help_text = _("The books on this device as a grid of covers or a list, sorted and filtered like CrossPoint's Library. Works offline; books from Storyteller show Storyteller's details."),
+        callback = function()
+            self:getLibrary():open()
+        end,
     }
 end
 
@@ -516,12 +543,21 @@ function Storyteller:onStorytellerFetchProgress()
     self.sync:manualFetch()
 end
 
+function Storyteller:onStorytellerLibrary()
+    self:getLibrary():open()
+    return true
+end
+
 function Storyteller:onStorytellerSyncAnnotations()
     self.annotations:sync(true)
 end
 
 function Storyteller:onCloseWidget()
+    if self.library and self.library.menu then
+        UIManager:close(self.library.menu)
+    end
     self.api:cancel()
+    if self.library then self.api:cancel(self.library) end
     self.api:cancel(self.browser)
     self.api:cancel(self.downloader)
     self.config:flush()

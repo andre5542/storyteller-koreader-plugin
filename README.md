@@ -13,6 +13,7 @@ For a better user experience, the original author recommends [their Simple UI fo
 ## What It Does
 
 - Browse your Storyteller library directly from KOReader.
+- See the books on your device as a grid of covers or a list, like CrossPoint's Library, offline (see below).
 - View your books by currently reading, recently added, collections, series, or full library.
 - Download standard EPUB books.
 - Download Storyteller read-aloud EPUBs when they are available.
@@ -40,6 +41,22 @@ For a better user experience, the original author recommends [their Simple UI fo
 4. Set your Storyteller server URL.
 5. Choose `Link device`, then open the address it shows and enter the code while signed in to Storyteller.
 6. Browse your library and download a book.
+
+## Library
+
+`Tools` -> `Storyteller` -> `Library` shows the books on this device the way CrossPoint and CrossInk's Library screen does. It works offline, and you don't need a Storyteller account for it.
+
+- **Grid or list:** a 3 by 3 grid of covers (4 by 2 in landscape), or a list with a small cover, the author and series, and headings for each month, letter, author, series or genre.
+- **Sorts:** date added (when the file arrived on the device), title, author by last name, author by first name, recently read, series and genre, each either way. Recently read lists only books opened somewhere. Series and author sorts keep a series in order.
+- **On each book:** KOReader's progress, or `Read` with a corner mark. The list also shows read-aloud copies and books that came from Storyteller.
+- **Search and filters:** hold the menu button at the top left to search titles, authors, narrators, series, tags and file names. The menu also filters by status (to read, reading, read) and can hide books you've read.
+- **Tap a book** to open it. **Hold a book** to mark it reading, on hold or finished, see KOReader's book information, show the rest of its series, or switch between a Storyteller book's read-aloud and ebook copies.
+
+Books are found in the home folder and the Storyteller download folder, and their covers and details come from KOReader's own cover cache (the `Cover browser` plugin, on by default), which reads new books in the background the first time.
+
+Books downloaded from Storyteller also get Storyteller's names, series, tags and collections, from a copy of the server's list kept on the device and updated whenever Wi-Fi is already on. With a linked account the menu can also show only Storyteller books, only read-aloud copies, one Storyteller collection, or add the Storyteller books that are not on the device; tapping one of those downloads it and opens it.
+
+To open the library from Simple UI, add a quick action with the system action `Library (books on this device)`, or put the same action on a gesture. Simple UI's own Storyteller button still opens Simple UI's Storyteller page.
 
 ## Notes
 

@@ -39,3 +39,13 @@ lua tests/stats.lua
 ```sh
 luajit tests/verify.lua
 ```
+
+## Library view
+
+`tests/library.lua` covers the library view's sorting, grouping and filtering, with no KOReader needed:
+
+```sh
+lua tests/library.lua
+```
+
+To see the view itself, `tests/library_server.py` is a stand-in Storyteller server with made-up books, covers and small EPUBs (it needs Python 3 and Pillow). Run `python3 tests/library_server.py 8765`, then in KOReader's emulator set the server to `http://127.0.0.1:8765`; any linked token works, or put `server_url`, `access_token` and `user_id` straight into `storyteller.lua` in KOReader's data folder.

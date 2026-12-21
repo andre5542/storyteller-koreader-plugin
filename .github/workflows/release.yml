@@ -74,7 +74,7 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq luajit
           for f in *.lua; do luajit -e "assert(loadfile('$f'))"; done
-          for t in annotations stats verify; do
+          for t in annotations stats verify library; do
             if [ -f "tests/$t.lua" ]; then luajit "tests/$t.lua"; fi
           done
 

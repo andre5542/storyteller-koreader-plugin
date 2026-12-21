@@ -434,4 +434,98 @@ function Http:download(args)
     }
 end
 
+local MAX_IMAGE_BYTES = 4 * 1024 * 1024
+local MAX_IMAGE_REDIRECTS = 3
+
+local function origin(url)
+    return type(url) == "string" and url:match("^(https?://[^/?#]+)") or nil
+end
+
+-- Cover images. Storyteller's /books/:id/cover answers with a redirect to its
+-- image store, so follow up to three redirects, but only on the server's own
+-- origin: the access token must never go to another host.
+function Http:fetchImage(args)
+    local Async = require("st_async")
+    if Async:current() then
+        return Async:await(function() return self:fetchImage(args) end, (args.timeout_total or 30) + 15)
+    end
+    local url = self:makeUrl(args.path)
+    if not url then
+        return { ok = false, kind = "server_url_missing" }
+    end
+    local token = args.token or self.config:get("access_token")
+    if type(token) ~= "string" or token == "" then
+        return { ok = false, kind = "not_authenticated" }
+    end
+    local server_origin = origin(url)
+    local temporary = args.filepath .. ".storyteller-writing"
+    for _ = 0, MAX_IMAGE_REDIRECTS do
+        local file = io.open(temporary, "wb")
+        if not file then
+            return { ok = false, kind = "storage_error" }
+        end
+        local bytes = 0
+        local function sink(chunk, sink_error)
+            if sink_error then return nil, sink_error end
+            if not chunk then return 1 end
+            bytes = bytes + #chunk
+            if bytes > MAX_IMAGE_BYTES then return nil, "image_too_large" end
+            if not file:write(chunk) then return nil, "write_failed" end
+            return 1
+        end
+        socketutil:set_timeout(args.timeout_block or 15,
+            args.timeout_total or 30)
+        local ok, completed, code, headers = pcall(function()
+            return self:transportFor(url).request{
+                url = url,
+                method = "GET",
+                headers = {
+                    ["Accept"] = "image/jpeg,image/png,image/*;q=0.5",
+                    ["Accept-Encoding"] = "identity",
+                    ["Authorization"] = "Bearer " .. token,
+                },
+                redirect = false,
+                sink = sink,
+            }
+        end)
+        socketutil:reset_timeout()
+        local closed = pcall(file.close, file)
+        local function fail(result)
+            os.remove(temporary)
+            return result
+        end
+        if not ok or not completed or type(code) ~= "number" then
+            return fail{ ok = false, kind = isTimeoutCode(code) and "timeout" or "network_error" }
+        end
+        if code == 301 or code == 302 or code == 303 or code == 307 or code == 308 then
+            local location = Models.header(headers, "Location")
+            if type(location) ~= "string" or location == "" then
+                return fail{ ok = false, kind = "http_error", status = code }
+            end
+            if location:sub(1, 1) == "/" and location:sub(2, 2) ~= "/" then
+                location = server_origin .. location
+            end
+            if origin(location) ~= server_origin then
+                return fail{ ok = false, kind = "redirect_refused", status = code }
+            end
+            os.remove(temporary)
+            url = location
+        elseif code == 404 then
+            return fail{ ok = false, kind = "no_image", status = code }
+        elseif code ~= 200 then
+            return fail{ ok = false, kind = classifyAuthFailure(code) and "not_authenticated" or "http_error", status = code }
+        else
+            local ctype = contentType(headers)
+            if not closed or bytes == 0 or not ctype:match("^image/") then
+                return fail{ ok = false, kind = "not_an_image", status = code }
+            end
+            if not os.rename(temporary, args.filepath) then
+                return fail{ ok = false, kind = "storage_error" }
+            end
+            return { ok = true, kind = "success", status = code, bytes = bytes }
+        end
+    end
+    return { ok = false, kind = "too_many_redirects" }
+end
+
 return Http
