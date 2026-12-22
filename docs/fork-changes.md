@@ -1,0 +1,51 @@
+# What this fork adds to the Storyteller plugin
+
+This fork is [xrishox's Storyteller KOReader plugin](https://github.com/xrishox/Storyteller-Koreader-Plugin)
+(upstream's newest release is 1.1.2) with the additions below. The
+[README](../README.md) has the set-up steps and the details of each feature;
+[release notes](release-notes.md) cover upstream's earlier releases.
+
+Each feature says the first release that has it. The fork's first release is
+1.2.0 (December 19, 2026); every merge to `main` publishes the next one. Open
+pull requests are not in any release.
+
+## Sync
+
+- **Highlights, notes and bookmarks** sync both ways with the other devices
+  and the server's Highlights page: on open, after a change, on wake and on
+  close, or on demand. Deletions sync too, and the newer change wins. `Sync
+  highlights for all books` brings in other devices' highlights without
+  opening each book. Needs a server with annotation sync, which the
+  [Storyteller fork](https://github.com/andre5542/storyteller) has; with
+  upstream Storyteller the plugin sends nothing. (1.2.0)
+- **Reading time** is sent to the Storyteller fork's Stats page, counted
+  between page turns the way KOReader's own statistics count it, and can be
+  turned off. (1.2.0)
+- **Positions from newer KOReader builds** are read correctly. Those builds
+  write a position for every step of the page structure, which upstream
+  couldn't read. (1.2.0)
+- **Server positions KOReader rejects** are placed by chapter and percentage
+  instead of being dropped. (1.2.0)
+- **Book checks retry**: a one-off failure while checking that a book matches
+  the server is tried again, and the file check waits up to 60 seconds for big
+  read-aloud books, more so through a relay or a hotspot. (1.2.1)
+
+## Library
+
+- **Library of the books on the device**, like CrossPoint and CrossInk's
+  Library screen: a grid of covers or a list, sorts (date added, title,
+  author, recently read, series, genre), search, status filters, and
+  Storyteller's series, tags and collections for books that came from it.
+  It works offline and needs no account. (1.3.0)
+
+## Updates
+
+- **Plugin updates** in the Storyteller menu: check now, or once a day on
+  Wi-Fi. The plugin downloads the fork's newest release, keeps the old copy
+  as `storyteller.koplugin.bak` and offers to restart KOReader. (1.2.0)
+- Releases publish themselves on every merge to `main`, after the tests pass.
+
+## Screenshots
+
+None yet: this environment has no KOReader emulator, so the library view and
+the sync menus have no picture from test data.
