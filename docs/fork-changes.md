@@ -21,11 +21,12 @@ pull requests are not in any release.
 - **Reading time** is sent to the Storyteller fork's Stats page, counted
   between page turns the way KOReader's own statistics count it, and can be
   turned off. (1.2.0)
-- **Positions from newer KOReader builds** are read correctly. Those builds
-  write a position for every step of the page structure, which upstream
-  couldn't read. (1.2.0)
-- **Server positions KOReader rejects** are placed by chapter and percentage
-  instead of being dropped. (1.2.0)
+- **Positions from newer KOReader builds** are read exactly. KOReader
+  nightlies from August 2026 write positions in a form upstream doesn't
+  recognise, so its pushes fell back to a whole-book percentage. (1.2.0)
+- **Server positions KOReader rejects** land closer: a chapter start, or a
+  spot in the blank space between paragraphs, now opens at the right place
+  instead of falling through to a rougher method. (1.2.0)
 - **Book checks retry**: a one-off failure while checking that a book matches
   the server is tried again, and the file check waits up to 60 seconds for big
   read-aloud books, more so through a relay or a hotspot. (1.2.1)
@@ -47,5 +48,5 @@ pull requests are not in any release.
 
 ## Screenshots
 
-None yet: this environment has no KOReader emulator, so the library view and
-the sync menus have no picture from test data.
+None yet. The library view and the sync menus still need pictures taken in
+KOReader's emulator with test data.
