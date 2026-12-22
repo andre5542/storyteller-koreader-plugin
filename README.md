@@ -89,6 +89,18 @@ On a Storyteller server that shows reading and listening stats, the plugin measu
 - Sessions wait on the device until the server has them, and go out when you close the book, open one, or reconnect. Sending one twice never counts it twice.
 - `Tools` -> `Storyteller` -> `Send reading time to Storyteller` turns it off. Books from elsewhere are never measured.
 
+## Connection test
+
+**Storyteller > Test connection** checks the same steps as CrossInk's self-test on the X3 and says which one fails and what to try:
+
+1. **Wi-Fi:** on and connected. When it is off, the result screen has a button that turns it on and runs the test again.
+2. **Server address:** set in the plugin.
+3. **Storyteller server:** the configured address answers within 6 seconds. Any answer counts, as on the X3; a server error (5xx) is a warning. A failure says whether the name was not found, the connection was refused or nothing answered.
+4. **storyteller.local (port 8001):** the fixed local address the X3 also checks. While the configured address works, a failure here is only a warning.
+5. **Device link:** the server accepts this device's link (`/api/v2/user`), or says to link again.
+
+The test runs in the background and also saves its result, without the token, to `storyteller-selftest.txt` in KOReader's folder. It can be put on a gesture as *Test Storyteller connection*.
+
 ## Compatibility
 
 Version `1.1.2` was validated against Storyteller `web-v3.0.0-beta.46`, KOReader KindleHF `v2026.07.2`, and the SimpleUI fork `v2.7.1-storyteller.3`. Storyteller v3 beta still uses the `/api/v2` endpoints used by this plugin.
