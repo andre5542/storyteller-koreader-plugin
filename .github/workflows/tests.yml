@@ -31,6 +31,11 @@ jobs:
       - name: Book check retries
         run: luajit tests/verify.lua
 
+      - name: Connection test (LuaJIT and Lua 5.1)
+        run: |
+          luajit tests/selftest.lua
+          lua5.1 tests/selftest.lua
+
       - name: Library view (LuaJIT and Lua 5.1)
         run: |
           luajit tests/library.lua

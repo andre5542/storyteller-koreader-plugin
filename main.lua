@@ -56,6 +56,12 @@ function Storyteller:onDispatcherRegisterActions()
         title = _("Library (books on this device)"),
         general = true,
     })
+    Dispatcher:registerAction("storyteller_connection_test", {
+        category = "none",
+        event = "StorytellerConnectionTest",
+        title = _("Test Storyteller connection"),
+        general = true,
+    })
     Dispatcher:registerAction("storyteller_push_progress", {
         category = "none",
         event = "StorytellerPushProgress",
@@ -109,6 +115,7 @@ function Storyteller:getMenuItems()
                 end,
                 separator = true,
             },
+            self:connectionTestMenuItem(true),
             self:updateMenuItem(),
         }
     end
@@ -214,6 +221,7 @@ function Storyteller:getMenuItems()
                 self:showLogVerbosityMenu()
             end,
         },
+        self:connectionTestMenuItem(false),
         {
             text = _("Unlink device"),
             callback = function()
@@ -241,6 +249,21 @@ function Storyteller:libraryMenuItem()
             self:getLibrary():open()
         end,
     }
+end
+
+function Storyteller:connectionTestMenuItem(separator)
+    return {
+        text = _("Test connection"),
+        help_text = _("Checks Wi-Fi, the server address, the Storyteller server, storyteller.local on port 8001 and this device's link, the same steps as the X3's self-test, and says which step fails and what to try."),
+        callback = function()
+            self:openConnectionTest()
+        end,
+        separator = separator,
+    }
+end
+
+function Storyteller:openConnectionTest()
+    require("st_selftest").open(self)
 end
 
 function Storyteller:updateMenuItem()
@@ -548,6 +571,11 @@ function Storyteller:onStorytellerLibrary()
     return true
 end
 
+function Storyteller:onStorytellerConnectionTest()
+    self:openConnectionTest()
+    return true
+end
+
 function Storyteller:onStorytellerSyncAnnotations()
     self.annotations:sync(true)
 end
@@ -560,6 +588,7 @@ function Storyteller:onCloseWidget()
     if self.library then self.api:cancel(self.library) end
     self.api:cancel(self.browser)
     self.api:cancel(self.downloader)
+    require("st_async"):cancel(self, "connection_test")
     self.config:flush()
     if self.auth then
         self.auth:clear()

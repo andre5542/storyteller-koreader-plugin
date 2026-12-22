@@ -138,7 +138,9 @@ function Http:request(args)
         return Async:await(function() return self:request(args) end, (args.timeout_total or socketutil.LARGE_TOTAL_TIMEOUT) + 15)
     end
     local path = args.path or ""
-    local url = self:makeUrl(path)
+    -- args.url reaches an address other than the configured server (the
+    -- connection test's storyteller.local probe).
+    local url = args.url or self:makeUrl(path)
     if not url then
         return { ok = false, kind = "server_url_missing" }
     end
