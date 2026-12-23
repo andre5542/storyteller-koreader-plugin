@@ -27,6 +27,13 @@ pull requests are not in any release.
 - **Server positions KOReader rejects** land closer: a chapter start, or a
   spot in the blank space between paragraphs, now opens at the right place
   instead of falling through to a rougher method. (1.2.0)
+- **A clearer question about two places**: when another device saved a newer
+  place, the question names that device (with a server that has v3 progress),
+  the chapter and percentage on both sides, and when it was saved ("today at
+  09:12"). A book opened on the Kindle for the first time goes straight to the
+  other device's place, since there is none on the Kindle to lose.
+- **Browse books says what to do** when it can't show the library: link the
+  device again when its link ran out, or check the server and the network.
 - **Book checks retry**: a one-off failure while checking that a book matches
   the server is tried again, and the file check waits up to 60 seconds for big
   read-aloud books, more so through a relay or a hotspot. (1.2.1)

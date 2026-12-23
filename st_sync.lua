@@ -7,6 +7,7 @@ local UIManager = require("ui/uimanager")
 local _ = require("gettext")
 
 local Locator = require("st_locator")
+local AnnotationModel = require("st_annotation_model")
 local Models = require("st_models")
 local Sidecar = require("st_sidecar")
 
@@ -610,25 +611,37 @@ function Sync:manualFetch()
     end)
 end
 
-function Sync:conflictTitle(remote, local_payload, kind)
-    local current = {
-        locator = local_payload and local_payload.locator,
-        timestamp = self.sidecar and self.sidecar.last_sync_timestamp,
-    }
-    local heading
-    if kind == "remote_ahead" then
-        heading = "A farther reading position is available."
-    elseif kind == "remote_newer" then
-        heading = "A newer reading position is available."
-    else
-        heading = "The server has a newer reading position."
+-- The device that saved `remote`, or nil when the server can't say: an older
+-- one, or one that got another place in the meantime.
+function Sync:remoteDevice(remote)
+    if remote.device ~= nil then return remote.device or nil end
+    remote.device = false
+    local sidecar = self.sidecar
+    if not Async:current() or not sidecar or not sidecar.book_uuid then return nil end
+    local result = self.plugin.api:getProgress(sidecar.book_uuid, sidecar.format or "ebook")
+    local data = result.ok and type(result.data) == "table" and result.data or {}
+    local saved = AnnotationModel.isoToEpoch(data.modified)
+    local name = type(data.device) == "table" and data.device.name
+    if Models.isNonEmptyString(name) and saved
+            and math.abs(saved - Models.positionTimestamp(remote) / 1000) < 2 then
+        remote.device = name:gsub("%s*%(Storyteller%)$", "")
     end
-    return string.format("%s\n\nCurrent on device:\n%s\nLast synced: %s\n\nUpdated on server:\n%s\nUpdated: %s",
-        heading,
-        Models.positionPercent(current),
-        Models.formatTimestamp(current.timestamp),
-        Models.positionPercent(remote),
-        Models.formatTimestamp(remote.timestamp))
+    return remote.device or nil
+end
+
+local function describePlace(position, chapter)
+    local percent = Models.positionPercent(position)
+    return Models.isNonEmptyString(chapter) and percent .. ", " .. chapter or percent
+end
+
+function Sync:conflictTitle(remote, local_payload)
+    local ok, chapter = pcall(function() return self.plugin.ui.toc:getTocTitleOfCurrentPage() end)
+    local saved = Models.formatTimestamp(remote.timestamp)
+    return string.format("Go to your place from %s?\n\nThere: %s%s\n\nHere: %s",
+        remote.device or "another device",
+        describePlace(remote, remote.locator.title),
+        saved and "\nSaved " .. saved or "",
+        describePlace({ locator = local_payload and local_payload.locator }, ok and chapter))
 end
 
 function Sync:closeConflictDialog(dialog)
@@ -648,6 +661,7 @@ function Sync:showConflict(remote, filepath, local_payload, kind)
         })
         return false
     end
+    self:remoteDevice(remote)
     if filepath and self:documentFile() ~= filepath then
         self.plugin.log:warn("sync_conflict_document_changed", { kind = kind })
         return false
@@ -656,7 +670,7 @@ function Sync:showConflict(remote, filepath, local_payload, kind)
     self.remote_conflict_pending = true
     local dialog
     dialog = ButtonDialog:new{
-        title = self:conflictTitle(remote, local_payload, kind),
+        title = self:conflictTitle(remote, local_payload),
         buttons = {
             {{
                 text = _("Do nothing"),
@@ -1108,6 +1122,13 @@ function Sync:onNetworkConnected()
     end
 end
 
+-- A book opened here for the first time, still on its first page: there is no
+-- place to lose, so nothing to ask.
+function Sync:nothingReadHere(sidecar)
+    return not tonumber(sidecar.last_sync_timestamp) and not self:hasPendingProgress()
+        and currentDocumentPage(self.plugin.ui) == 1
+end
+
 function Sync:fetchRemoteIfNewer(asset_already_verified, reason, quiet)
     if not self.active or not self.sidecar then
         return false, "inactive"
@@ -1140,6 +1161,10 @@ function Sync:fetchRemoteIfNewer(asset_already_verified, reason, quiet)
             local local_payload = self:comparisonPayload(sidecar)
             local decision = self:remoteDecision(sidecar, local_payload, result.data, reason or "remote_check")
             if decision == "remote_ahead" or decision == "remote_newer" then
+                if self:nothingReadHere(sidecar) and self:applyRemote(result.data, self.filepath) then
+                    self.plugin.log:info("first_open_went_to_remote_position", {})
+                    return true, decision
+                end
                 self:showConflict(result.data, self.filepath, local_payload, decision)
                 return true, decision
             end

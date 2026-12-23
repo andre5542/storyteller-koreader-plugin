@@ -6,6 +6,16 @@ local UIManager = require("ui/uimanager")
 
 local Models = require("st_models")
 
+-- What to do about it, where there is something to do.
+local function loadFailure(kind)
+    if kind == "not_authenticated" then
+        return "This device's link to Storyteller has run out. In the Storyteller menu, choose Unlink device, then Link device."
+    elseif kind == "timeout" or kind == "network_error" then
+        return "Can't reach the Storyteller server. Check that it's on and that this device is on its network."
+    end
+    return "Failed to load Storyteller library data."
+end
+
 local Browser = {}
 
 -- KOReader's Menu treats every choice as the last one and runs close_callback
@@ -122,12 +132,13 @@ function Browser:load()
             collections = collections_result.kind,
             series = series_result.kind,
         })
+        local text = loadFailure(books_result.kind)
         if self.menu then
             self.menu:switchItemTable("Storyteller", {
-                { text = "Failed to load Storyteller library data.", dim = true, select_enabled = false },
+                { text = text, dim = true, select_enabled = false },
             })
         end
-        UIManager:show(InfoMessage:new{ text = "Failed to load Storyteller library data." })
+        UIManager:show(InfoMessage:new{ text = text })
         return
     end
     if not collections_result.ok or not series_result.ok then

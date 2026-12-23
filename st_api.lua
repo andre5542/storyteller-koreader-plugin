@@ -101,6 +101,15 @@ function Api:getPosition(book_uuid)
     }
 end
 
+-- The same place as getPosition, with the device that saved it.
+function Api:getProgress(book_uuid, format)
+    return self.http:request{
+        method = "GET",
+        path = "/api/v3/books/" .. Models.urlEncode(book_uuid) .. "/progress?format=" .. Models.urlEncode(format),
+        handled_statuses = { [404] = true },
+    }
+end
+
 function Api:savePosition(book_uuid, locator, timestamp)
     -- A percentage without a publication resource cannot be restored by Readium.
     if type(locator) ~= "table" or not Models.isNonEmptyString(locator.href)
