@@ -8,6 +8,35 @@ local Models = require("st_models")
 
 local Browser = {}
 
+-- KOReader's Menu treats every choice as the last one and runs close_callback
+-- after it. Most rows here open another list in the same window, so choosing
+-- one leaves the window open. Opening a book closes it.
+local BrowserMenu = Menu:extend{
+    browser = nil,
+}
+
+function BrowserMenu:onMenuSelect(item)
+    if item and item.select_enabled ~= false and item.callback then
+        item.callback()
+    end
+    return true
+end
+
+function BrowserMenu:onShowingReader()
+    self.dithered = nil
+    UIManager:nextTick(function()
+        if self.browser.menu == self then
+            self:onCloseAllMenus()
+        end
+    end)
+end
+BrowserMenu.onSetupShowReader = BrowserMenu.onShowingReader
+
+function BrowserMenu:onCloseWidget()
+    self.browser:onMenuClosed(self)
+    Menu.onCloseWidget(self)
+end
+
 local function asList(value)
     if type(value) ~= "table" then
         return {}
@@ -63,21 +92,24 @@ function Browser:open()
                 or self.plugin.config:get("user_id") ~= user_id then
             return
         end
-        local menu = Menu:new{
+        local menu = BrowserMenu:new{
+            browser = self,
             title = "Storyteller",
             item_table = {
                 { text = "Loading...", dim = true, select_enabled = false },
             },
         }
-        menu.close_callback = function()
-            self.menu = nil
-            require("st_async"):cancel(self)
-            UIManager:close(menu)
-        end
         self.menu = menu
         UIManager:show(menu)
         self:load()
     end, {owner=self,key="library"})
+end
+
+function Browser:onMenuClosed(menu)
+    if self.menu == menu then
+        self.menu = nil
+        require("st_async"):cancel(self)
+    end
 end
 
 function Browser:load()

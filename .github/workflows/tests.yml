@@ -40,3 +40,8 @@ jobs:
         run: |
           luajit tests/library.lua
           lua5.1 tests/library.lua
+
+      - name: Browse books (LuaJIT and Lua 5.1)
+        run: |
+          luajit tests/browser.lua
+          lua5.1 tests/browser.lua
