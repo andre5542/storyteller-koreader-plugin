@@ -30,6 +30,9 @@ pull requests are not in any release.
 - **Book checks retry**: a one-off failure while checking that a book matches
   the server is tried again, and the file check waits up to 60 seconds for big
   read-aloud books, more so through a relay or a hotspot. (1.2.1)
+- **Places read offline** are sent once Wi-Fi is back, with the book still
+  closed. Upstream sends them only when that book is opened again. If another
+  device moved meanwhile, the book asks when it is opened. (next release)
 
 ## Library
 

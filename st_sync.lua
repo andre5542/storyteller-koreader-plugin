@@ -326,6 +326,7 @@ function Sync:new(plugin)
         last_auto_push_timestamp = 0,
         last_page = nil,
         generation = 0,
+        waiting_owner = {},
     }
     setmetatable(obj, { __index = self })
     return obj
@@ -1002,36 +1003,71 @@ function Sync:scheduleRemoteCheck(reason, attempt, asset_already_verified)
     UIManager:scheduleIn(delay, self.remote_check_task)
 end
 
+-- Uploads the place saved for a closed book, without touching the reader UI.
+-- A conflict stays saved for the next open; it never opens a stale dialog.
+-- Answers whether the place is dealt with.
+function Sync:sendSavedPlace(filepath, source)
+    local api, config, log = self.plugin.api, self.plugin.config, self.plugin.log
+    local valid, saved = Sidecar:validate(filepath, config)
+    local payload = valid and saved.pending_position
+    if not valid or not hasRemotePosition(payload) then return true end
+    local book = api:getBook(saved.book_uuid)
+    if not book.ok or not Sidecar:verifyAsset(saved, book.data, api, filepath) then return false end
+    local remote = api:getPosition(saved.book_uuid)
+    if remote.ok and hasRemotePosition(remote.data) then
+        local decision = self:remoteDecision(saved, payload, remote.data, source)
+        if decision == "remote_ahead" or decision == "remote_newer" then return true end
+    elseif not remote.ok and not (remote.kind == "handled_error" and remote.status == 404) then
+        return false
+    end
+    local result = api:savePosition(saved.book_uuid, payload.locator, payload.timestamp)
+    -- A 409 is a newer place that arrived meanwhile: the next open asks.
+    if not result.ok then return result.status == 409 end
+    local latest = Sidecar:read(filepath)
+    if latest and latest.pending_position and latest.pending_position.timestamp == payload.timestamp then
+        if not Sidecar:updateSyncFields(filepath, payload.timestamp, "local_push", payload.locator) then
+            log:warn("sidecar_sync_update_failed")
+        end
+    end
+    return true
+end
+
+-- Books closed with a place the server doesn't have yet, by file.
+function Sync:rememberWaitingPlace(filepath)
+    local waiting = self.plugin.config:get("waiting_places") or {}
+    if waiting[filepath] then return end
+    waiting[filepath] = true
+    self.plugin.config:set("waiting_places", waiting)
+end
+
+function Sync:sendWaitingPlaces()
+    local config = self.plugin.config
+    if self.suspended or not networkAvailable() or not config:isLoggedIn()
+            or config:get("sync_enabled") ~= true or next(config:get("waiting_places") or {}) == nil then
+        return
+    end
+    self.plugin.api:run(function()
+        local files = {}
+        for filepath in pairs(config:get("waiting_places") or {}) do files[#files + 1] = filepath end
+        table.sort(files)
+        for _, filepath in ipairs(files) do
+            -- An open book sends its own place, and asks when it has to.
+            if filepath ~= self.filepath and self:sendSavedPlace(filepath, "waiting") then
+                local waiting = config:get("waiting_places") or {}
+                waiting[filepath] = nil
+                config:set("waiting_places", waiting)
+            end
+        end
+    end, { owner = self.waiting_owner, key = "waiting", guard = function() return not self.suspended end })
+end
+
 function Sync:onCloseDocument()
     local filepath, sidecar = self.filepath, self.sidecar
     local payload = self:hasPendingProgress() and sidecar and self:pendingPayload(sidecar)
     self:stopAuto(false) -- persist before the reader/document is destroyed
-    if not payload or not networkAvailable() then return end
-    -- Complete a captured close-time upload without accessing the closed reader UI.
-    -- A conflict remains pending for the next open; it never opens a stale dialog.
-    local api, config, log = self.plugin.api, self.plugin.config, self.plugin.log
-    api:run(function()
-        local valid, saved = Sidecar:validate(filepath, config)
-        if not valid then return end
-        local book = api:getBook(saved.book_uuid)
-        if not book.ok or not Sidecar:verifyAsset(saved, book.data, api, filepath) then return end
-        local remote = api:getPosition(saved.book_uuid)
-        if remote.ok and hasRemotePosition(remote.data) then
-            local decision = self:remoteDecision(saved, payload, remote.data, "close_document")
-            if decision == "remote_ahead" or decision == "remote_newer" then return end
-        elseif not (remote.kind == "handled_error" and remote.status == 404) then
-            return
-        end
-        local result = api:savePosition(saved.book_uuid, payload.locator, payload.timestamp)
-        if result.ok then
-            local latest = Sidecar:read(filepath)
-            if latest and latest.pending_position and latest.pending_position.timestamp == payload.timestamp then
-                if not Sidecar:updateSyncFields(filepath, payload.timestamp, "local_push", payload.locator) then
-                    log:warn("sidecar_sync_update_failed")
-                end
-            end
-        end
-    end, {owner={},key="close"})
+    if not payload then return end
+    self:rememberWaitingPlace(filepath)
+    self:sendWaitingPlaces()
 end
 
 function Sync:onSuspend()
@@ -1045,6 +1081,7 @@ end
 
 function Sync:onResume()
     self.suspended = false
+    self:sendWaitingPlaces()
     if self.active then
         self.autosync_paused_until_reset = false
         if self:hasPendingProgress() then
@@ -1058,6 +1095,7 @@ function Sync:onResume()
 end
 
 function Sync:onNetworkConnected()
+    self:sendWaitingPlaces()
     if not self.active or self.remote_conflict_pending
             or self.autosync_paused_until_reset or self.autosync_error_dialog then
         return
