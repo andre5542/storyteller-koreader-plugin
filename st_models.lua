@@ -192,15 +192,27 @@ function Models.positionPercent(position)
     return tostring(math.floor(Models.clamp(progression, 0, 1) * 100 + 0.5)) .. "%"
 end
 
-function Models.formatTimestamp(timestamp)
+-- "today at 09:12", "yesterday at 21:40", "Dec 19 at 08:05". `now` is for tests.
+function Models.formatTimestamp(timestamp, now)
     timestamp = tonumber(timestamp)
     if not timestamp or timestamp <= 0 then
-        return "Unknown"
+        return nil
     end
     if timestamp > 9999999999 then
         timestamp = math.floor(timestamp / 1000)
     end
-    return os.date("%Y-%m-%d %H:%M:%S", timestamp) or "Unknown"
+    now = now or os.time()
+    local yesterday = os.date("*t", now)
+    yesterday.day = yesterday.day - 1
+    local day = os.date("%Y-%m-%d", timestamp)
+    if day == os.date("%Y-%m-%d", now) then
+        return os.date("today at %H:%M", timestamp)
+    elseif day == os.date("%Y-%m-%d", os.time(yesterday)) then
+        return os.date("yesterday at %H:%M", timestamp)
+    elseif os.date("%Y", timestamp) == os.date("%Y", now) then
+        return os.date("%b %d at %H:%M", timestamp)
+    end
+    return os.date("%b %d, %Y at %H:%M", timestamp)
 end
 
 function Models.locatorSummary(locator)

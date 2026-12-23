@@ -195,6 +195,70 @@ test('a task cancelled while it waits does not resume its work', function()
     eq(Async:isBusy(), false, 'task still registered')
 end)
 
+-- The question about two places ---------------------------------------------------
+
+package.loaded['st_sidecar'].validate = function() return true, { book_uuid = 'geb', format = 'ebook' } end
+
+local NOW_MS = os.time() * 1000
+local function place(total, title, timestamp)
+    return { timestamp = timestamp, locator = { href = 'ch.xhtml', type = 'application/xhtml+xml', title = title,
+        locations = { totalProgression = total } } }
+end
+local function questionFixture(page, remote, device, modified)
+    reset()
+    local sync, api = fixture({})
+    local applied = {}
+    function api:getPosition() return { ok = true, data = remote } end
+    function api:getProgress(book_uuid, format)
+        self.asked = book_uuid .. ' ' .. format
+        if not device then return { ok = false, kind = 'handled_error', status = 404 } end
+        return { ok = true, data = { device = { name = device },
+            modified = os.date('!%Y-%m-%dT%H:%M:%S.123Z', math.floor((modified or remote.timestamp) / 1000)) } }
+    end
+    sync.active, sync.filepath, sync.sidecar = true, '/books/geb.epub', { book_uuid = 'geb', format = 'ebook' }
+    sync.plugin.ui.document.getCurrentPage = function() return page end
+    sync.plugin.ui.toc = { getTocTitleOfCurrentPage = function() return 'The Harbor' end }
+    function sync:buildPayload() return place(0.124, nil, NOW_MS) end
+    function sync:applyRemote(data) applied[#applied + 1] = data; return true, true end
+    UI.show = function(_, widget) shown[#shown + 1] = widget.text or widget.title end
+    inTask(function() return sync:fetchRemoteIfNewer(true, 'open') end)
+    return applied, api
+end
+
+test('the question names the device, the chapters and when the place was saved', function()
+    local applied, api = questionFixture(12, place(0.43, 'Paper Boats', NOW_MS), 'Pixel 9 (Storyteller)')
+    eq(#applied, 0, 'places applied unasked')
+    eq(api.asked, 'geb ebook', 'progress asked for')
+    eq(shown[1], 'Go to your place from Pixel 9?\n\nThere: 43%, Paper Boats\nSaved ' ..
+        os.date('today at %H:%M', NOW_MS / 1000) .. '\n\nHere: 12%, The Harbor')
+end)
+
+test('the question does without a device or chapter the server can not give', function()
+    questionFixture(12, place(0.43, nil, NOW_MS), nil)
+    assert(shown[1]:find('^Go to your place from another device%?\n\nThere: 43%%\nSaved today'), shown[1])
+    -- The server got another place between the two answers: not that device's.
+    questionFixture(12, place(0.43, nil, NOW_MS), 'Pixel 9', NOW_MS - 60000)
+    assert(shown[1]:find('^Go to your place from another device%?'), shown[1])
+end)
+
+test('a book opened for the first time goes to the other place without asking', function()
+    local remote = place(0.43, 'Paper Boats', NOW_MS)
+    local applied = questionFixture(1, remote, 'Pixel 9')
+    eq(applied[1], remote, 'applied place')
+    eq(#shown, 0, 'questions')
+end)
+
+test('times read like a person says them', function()
+    local Models = require('st_models')
+    local now = os.time{ year = 2026, month = 3, day = 1, hour = 8, min = 0 }
+    local function at(year, month, day) return os.time{ year = year, month = month, day = day, hour = 21, min = 5 } * 1000 end
+    eq(Models.formatTimestamp(at(2026, 3, 1), now), 'today at 21:05')
+    eq(Models.formatTimestamp(at(2026, 2, 28), now), 'yesterday at 21:05')
+    eq(Models.formatTimestamp(at(2026, 1, 9), now), 'Jan 09 at 21:05')
+    eq(Models.formatTimestamp(at(2025, 12, 31), now), 'Dec 31, 2025 at 21:05')
+    eq(Models.formatTimestamp(nil, now), nil)
+end)
+
 test('the file hash probe waits longer than an ordinary API call', function()
     local Api = require('st_api')
     local seen
