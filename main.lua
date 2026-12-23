@@ -147,6 +147,15 @@ function Storyteller:getMenuItems()
             end,
         },
         {
+            text = _("Undo sync choice"),
+            help_text = _("Goes back to the place the last sync left behind: yours after \"Use server\", the other device's after \"Keep local and sync\" or \"Do nothing\". Choose it again to return."),
+            enabled_func = function() return self.sync:canUndoChoice() end,
+            select_enabled_func = function() return self.sync:canUndoChoice() end,
+            callback = function()
+                self.sync:undoChoice()
+            end,
+        },
+        {
             text = _("Auto-sync"),
             checked_func = function()
                 return self.config:get("sync_enabled") == true

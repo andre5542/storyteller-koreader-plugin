@@ -20,6 +20,7 @@ For a better user experience, the original author recommends [their Simple UI fo
 - Choose standard EPUB or read-aloud as your preferred download type.
 - Send your KOReader reading position to Storyteller.
 - Pull your Storyteller reading position into KOReader.
+- Go back to the other place if you picked the wrong one (`Undo sync choice`).
 - Automatically sync your place while you read.
 - Add KOReader gestures or shortcuts for manual push and pull.
 - Sync highlights, notes and bookmarks between devices, when your Storyteller server supports it (see below).

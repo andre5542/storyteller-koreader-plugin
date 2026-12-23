@@ -230,7 +230,8 @@ test('the question names the device, the chapters and when the place was saved',
     eq(#applied, 0, 'places applied unasked')
     eq(api.asked, 'geb ebook', 'progress asked for')
     eq(shown[1], 'Go to your place from Pixel 9?\n\nThere: 43%, Paper Boats\nSaved ' ..
-        os.date('today at %H:%M', NOW_MS / 1000) .. '\n\nHere: 12%, The Harbor')
+        os.date('today at %H:%M', NOW_MS / 1000) .. '\n\nHere: 12%, The Harbor' ..
+        '\n\nWrong pick? Undo it in Tools > Storyteller.')
 end)
 
 test('the question does without a device or chapter the server can not give', function()
@@ -246,6 +247,88 @@ test('a book opened for the first time goes to the other place without asking', 
     local applied = questionFixture(1, remote, 'Pixel 9')
     eq(applied[1], remote, 'applied place')
     eq(#shown, 0, 'questions')
+end)
+
+-- Undo sync choice ----------------------------------------------------------------
+
+-- One book open at `here`, with the phone's place on the server.
+local function undoFixture(here)
+    reset()
+    local Locator, Sidecar = package.loaded['st_locator'], package.loaded['st_sidecar']
+    local at, kept, sent = here, nil, {}
+    Sidecar.setUndoPlace = function(_, filepath, value)
+        eq(filepath, '/books/geb.epub', 'book')
+        kept = value
+        return true
+    end
+    Sidecar.undoPlace = function() return kept end
+    Sidecar.setPendingPosition = function() return true end
+    Sidecar.updateSyncFields = function() return true end
+    Locator.here = function() return { xpointer = at } end
+    Locator.apply = function(_, _, remote) at = remote.locator.title; return true, true, {} end
+    Locator.go = function(_, _, value) at = value.xpointer or value.locator.title; return true end
+    local sync = fixture({})
+    sync.active, sync.filepath, sync.sidecar = true, '/books/geb.epub', { book_uuid = 'geb', last_sync_timestamp = 5 }
+    sync.plugin.ui.document.getCurrentPage = function() return 12 end
+    function sync:pushFreshLocal() sent[#sent + 1] = at end
+    function sync:schedulePush() sent[#sent + 1] = at end
+    function sync:conflictTitle() return 'Which?' end
+    local buttons
+    UI.show = function(_, widget)
+        shown[#shown + 1] = widget.text or widget.title
+        buttons = widget.buttons or buttons
+    end
+    local remote = place(0.43, 'the phone', NOW_MS)
+    remote.device = 'Pixel 9'
+    sync:showConflict(remote, '/books/geb.epub', nil, 'remote_newer')
+    local function press(label)
+        for _, row in ipairs(buttons) do
+            if row[1].text == label then return row[1].callback() end
+        end
+        error('no button ' .. label)
+    end
+    return sync, press, function() return at end, sent
+end
+
+test('undo after "Use server" goes back to this device\'s place and sends it', function()
+    local sync, press, at, sent = undoFixture('here')
+    eq(sync:canUndoChoice(), false, 'undo before a choice')
+    press('Use server')
+    eq(at(), 'the phone')
+    eq(sync:canUndoChoice(), true, 'undo after a choice')
+    eq(sync:undoChoice(), true)
+    eq(at(), 'here')
+    eq(sync:hasPendingProgress(), true, 'waiting to be sent')
+    eq(sent[1], 'here', 'sent place')
+    -- The server is still at the phone's place, further on: no second question.
+    local on_server = place(0.43, 'the phone', NOW_MS)
+    function sync.plugin.api:getPosition() return { ok = true, data = on_server } end
+    local mine = place(0.12, nil, NOW_MS + 1000)
+    eq(sync:checkRemoteBeforeLocalPush(sync.sidecar, mine), true, 'sent without asking')
+    -- But a place saved since is news.
+    on_server = place(0.5, 'the phone', NOW_MS + 2000)
+    eq(sync:checkRemoteBeforeLocalPush(sync.sidecar, mine), false, 'asks about a newer place')
+    -- Again: back to the phone's.
+    sync:undoChoice()
+    eq(at(), 'the phone')
+end)
+
+test('undo after "Keep local and sync" goes to the other device\'s place', function()
+    local sync, press, at, sent = undoFixture('here')
+    press('Keep local and sync')
+    eq(at(), 'here')
+    eq(sent[1], 'here', 'sent place')
+    sync:undoChoice()
+    eq(at(), 'the phone')
+    eq(sent[2], 'the phone', 'sent place')
+end)
+
+test('undo after "Do nothing" goes there and does not ask about that place again', function()
+    local sync, press, at = undoFixture('here')
+    press('Do nothing')
+    sync:undoChoice()
+    eq(at(), 'the phone')
+    eq(sync.sidecar.last_sync_timestamp, NOW_MS, 'known server place')
 end)
 
 test('times read like a person says them', function()

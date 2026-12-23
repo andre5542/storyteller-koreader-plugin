@@ -126,6 +126,7 @@ function Sync:recordLocalPushSuccess(filepath, sidecar, payload)
         return false
     end
     self.pending_ack = nil
+    self.undone = nil
     self.storage_error_shown = false
     if unchanged then self:clearPendingProgress() end
     if self.sidecar and self.filepath == filepath then
@@ -244,6 +245,10 @@ function Sync:checkRemoteBeforeLocalPush(sidecar, payload, reason)
     if remote.ok then
         if hasRemotePosition(remote.data) then
             local decision = self:remoteDecision(sidecar, payload, remote.data, reason or "push")
+            if decision == "remote_ahead" and self.undone then
+                -- Undo sync choice went back here from that very place.
+                return true, { kind = "undone" }
+            end
             if decision == "remote_ahead" or decision == "remote_newer" then
                 return false, {
                     kind = "remote_conflict",
@@ -642,6 +647,7 @@ function Sync:conflictTitle(remote, local_payload)
         describePlace(remote, remote.locator.title),
         saved and "\nSaved " .. saved or "",
         describePlace({ locator = local_payload and local_payload.locator }, ok and chapter))
+        .. "\n\nWrong pick? Undo it in Tools > Storyteller."
 end
 
 function Sync:closeConflictDialog(dialog)
@@ -676,6 +682,7 @@ function Sync:showConflict(remote, filepath, local_payload, kind)
                 text = _("Do nothing"),
                 callback = function()
                     self.remote_conflict_pending = false
+                    self:rememberOtherPlace(remote)
                     self:clearPendingProgress()
                     Sidecar:setPendingPosition(filepath or self:documentFile(), nil)
                     self:closeConflictDialog(dialog)
@@ -702,6 +709,7 @@ function Sync:showConflict(remote, filepath, local_payload, kind)
                         show("Failed to push reading position.")
                         return
                     end
+                    self:rememberOtherPlace(remote)
                     self:pushFreshLocal(filepath)
                 end,
             }},
@@ -710,6 +718,48 @@ function Sync:showConflict(remote, filepath, local_payload, kind)
     }
     self.conflict_dialog = dialog
     UIManager:show(dialog)
+    return true
+end
+
+-- The other device's place, when this device's is kept.
+function Sync:rememberOtherPlace(remote)
+    Sidecar:setUndoPlace(self:documentFile(), { locator = remote.locator, timestamp = remote.timestamp })
+end
+
+function Sync:canUndoChoice()
+    return Sidecar:undoPlace(self:documentFile()) ~= nil
+end
+
+-- Opens the place that the last sync left behind, whichever side was picked,
+-- and sends it like a page turn. The place left now takes its slot, so undoing
+-- again comes back here.
+function Sync:undoChoice()
+    local filepath = self:documentFile()
+    local place = Sidecar:undoPlace(filepath)
+    if not place then return false end
+    -- Right after "Use server" page turns are still ignored; this one counts.
+    if self.remote_apply_release_task then
+        UIManager:unschedule(self.remote_apply_release_task)
+        self.remote_apply_release_task()
+    end
+    local left = Locator:here(self.plugin.ui)
+    if not Locator:go(self.plugin.ui, place) then
+        show("Could not go back to the other place.")
+        return false
+    end
+    Sidecar:setUndoPlace(filepath, left)
+    if place.timestamp and self.sidecar and place.timestamp > (self.sidecar.last_sync_timestamp or 0) then
+        -- After "Do nothing": the other device's place is known now.
+        self:updateSidecarSyncFields(filepath, place.timestamp, "undo", place.locator)
+        self.sidecar.last_sync_timestamp = place.timestamp
+    end
+    self.last_page = currentDocumentPage(self.plugin.ui)
+    self.plugin.log:info("sync_choice_undone", { page = self.last_page })
+    if self.active then
+        self.undone = true
+        self:markPendingProgress()
+        self:schedulePush()
+    end
     return true
 end
 
@@ -761,6 +811,7 @@ function Sync:applyRemote(remote, filepath)
         return false, false, { reason = "missing_remote_position" }
     end
     local pending_before_apply = self:capturePendingProgress()
+    local left = Locator:here(self.plugin.ui)
     self:unschedulePush()
     self.suppress_progress_capture = true
     self.suppressed_progress_logged = false
@@ -799,11 +850,13 @@ function Sync:applyRemote(remote, filepath)
         locator_summary = Models.locatorSummary(remote and remote.locator or nil),
     })
     if applied then
+        self.undone = nil
         self:clearPendingProgress()
         self:updateSidecarSyncFields(filepath or self:documentFile(), remote.timestamp, "remote_apply", remote.locator)
         if self.sidecar then
             self.sidecar.last_sync_timestamp = remote.timestamp
         end
+        if left then Sidecar:setUndoPlace(filepath or self:documentFile(), left) end
     else
         if self.remote_apply_release_task then
             UIManager:unschedule(self.remote_apply_release_task)
@@ -834,6 +887,7 @@ function Sync:startAuto()
     self.sidecar = sidecar
     self.autosync_paused_until_reset = false
     self.last_auto_push_timestamp = 0
+    self.undone = nil
     self.last_page = currentDocumentPage(self.plugin.ui)
     if hasRemotePosition(sidecar.pending_position) then
         self.pending_progress_payload = sidecar.pending_position
