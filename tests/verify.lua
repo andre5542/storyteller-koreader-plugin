@@ -207,4 +207,136 @@ test('the file hash probe waits longer than an ordinary API call', function()
     eq(seen.timeout_block, nil, 'book lookup block timeout')
 end)
 
+-- Places read offline ----------------------------------------------------------
+-- A book closed without Wi-Fi keeps its place in its sidecar. It has to reach
+-- the server once there is a connection, without opening that book again.
+
+local Sidecar = package.loaded['st_sidecar']
+local Network = package.loaded['ui/network/manager']
+
+local function place(progression, timestamp)
+    return { locator = { href = 'ch1.xhtml', locations = { totalProgression = progression } }, timestamp = timestamp }
+end
+
+-- `books` maps a file to its sidecar, `server` a book to its place there.
+local function shelf(books, server)
+    reset()
+    Network.isConnected = function() return true end
+    Sidecar.read = function(_, filepath) return books[filepath] end
+    Sidecar.validate = function(_, filepath) return books[filepath] ~= nil, books[filepath] end
+    Sidecar.setPendingPosition = function(_, filepath, payload)
+        books[filepath].pending_position = payload
+        return true
+    end
+    Sidecar.updateSyncFields = function(_, filepath, timestamp, _source, _locator, pending)
+        books[filepath].last_sync_timestamp = timestamp
+        books[filepath].pending_position = pending
+        return true
+    end
+    local data = { sync_enabled = true }
+    local config = {
+        get = function(_, key) return data[key] end,
+        set = function(_, key, value) data[key] = value end,
+        isLoggedIn = function() return true end,
+    }
+    local api = { sent = {} }
+    function api:run(fn, options) return Async:run(options.owner, options.key, options.guard, fn) end
+    function api:getBook() return { ok = true, data = {} } end
+    function api:getPosition(uuid)
+        if server.down then return { ok = false, kind = 'network_error' } end
+        if not server[uuid] then return { ok = false, kind = 'handled_error', status = 404 } end
+        return { ok = true, data = server[uuid] }
+    end
+    function api:savePosition(uuid, locator, timestamp)
+        self.sent[#self.sent + 1] = uuid
+        server[uuid] = { locator = locator, timestamp = timestamp }
+        return { ok = true }
+    end
+    local plugin = {
+        api = api, config = config, ui = {},
+        log = { info = function() end, warn = function() end, error = function() end },
+    }
+    return Sync:new(plugin), api, data
+end
+
+local function closeAt(sync, books, filepath, payload)
+    sync.active, sync.filepath, sync.sidecar = true, filepath, books[filepath]
+    sync.pending_progress_payload = payload
+    sync:onCloseDocument()
+    runTimers()
+end
+
+test('a place read offline is sent once Wi-Fi is back, with the book closed', function()
+    local books = { ['/books/a.epub'] = { book_uuid = 'a', last_sync_timestamp = 100 } }
+    local server = { a = place(0.2, 100) }
+    local sync, api, data = shelf(books, server)
+    Network.isConnected = function() return false end
+    closeAt(sync, books, '/books/a.epub', place(0.5, 200))
+    eq(#api.sent, 0, 'sent offline')
+    eq(books['/books/a.epub'].pending_position.timestamp, 200, 'kept place')
+
+    Network.isConnected = function() return true end
+    sync:onNetworkConnected()
+    runTimers()
+    eq(server.a.timestamp, 200, 'place on the server')
+    eq(books['/books/a.epub'].pending_position, nil, 'still waiting')
+    eq(next(data.waiting_places), nil, 'book still listed')
+    sync:onNetworkConnected()
+    runTimers()
+    eq(#api.sent, 1, 'sends')
+end)
+
+test('a place closed with Wi-Fi on is sent at once', function()
+    local books = { ['/books/a.epub'] = { book_uuid = 'a' } }
+    local server = {}
+    local sync = shelf(books, server)
+    closeAt(sync, books, '/books/a.epub', place(0.5, 200))
+    eq(server.a.timestamp, 200, 'place on the server')
+end)
+
+test('a newer place on the server is left alone, and the book asks when opened', function()
+    local books = { ['/books/a.epub'] = { book_uuid = 'a', last_sync_timestamp = 100 } }
+    local server = { a = place(0.8, 300) }
+    local sync, api = shelf(books, server)
+    closeAt(sync, books, '/books/a.epub', place(0.5, 200))
+    eq(#api.sent, 0, 'sends')
+    eq(server.a.timestamp, 300, 'place on the server')
+    eq(books['/books/a.epub'].pending_position.timestamp, 200, 'kept place')
+    eq(#shown, 0, 'messages shown')
+end)
+
+test('a place that could not be sent waits for the next connection', function()
+    local books = {
+        ['/books/a.epub'] = { book_uuid = 'a', pending_position = place(0.5, 200) },
+        ['/books/b.epub'] = { book_uuid = 'b', pending_position = place(0.6, 210) },
+    }
+    local server = { down = true }
+    local sync, api, data = shelf(books, server)
+    data.waiting_places = { ['/books/a.epub'] = true, ['/books/b.epub'] = true, ['/books/deleted.epub'] = true }
+    sync:onNetworkConnected()
+    runTimers()
+    eq(#api.sent, 0, 'sends')
+    eq(data.waiting_places['/books/deleted.epub'], nil, 'deleted book still listed')
+
+    server.down = nil
+    sync:onNetworkConnected()
+    runTimers()
+    eq(#api.sent, 2, 'sends')
+end)
+
+test('the open book and Auto-sync off are left to the reader', function()
+    local books = { ['/books/a.epub'] = { book_uuid = 'a', pending_position = place(0.5, 200) } }
+    local sync, api, data = shelf(books, {})
+    data.waiting_places = { ['/books/a.epub'] = true }
+    sync.filepath = '/books/a.epub'
+    sync:sendWaitingPlaces()
+    runTimers()
+    eq(#api.sent, 0, 'sends for the open book')
+    sync.filepath = nil
+    data.sync_enabled = false
+    sync:sendWaitingPlaces()
+    runTimers()
+    eq(#api.sent, 0, 'sends with Auto-sync off')
+end)
+
 print('1..' .. count)

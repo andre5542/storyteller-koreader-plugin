@@ -45,6 +45,8 @@ function Storyteller:init()
     self.annotations = Annotations:new(self)
     self.library_annotations = LibraryAnnotations:new(self)
     self.stats = Stats:new(self)
+    -- KOReader started, or came back from a book, with Wi-Fi already on.
+    UIManager:scheduleIn(5, function() self.sync:sendWaitingPlaces() end)
     self:onDispatcherRegisterActions()
     self.ui.menu:registerToMainMenu(self)
 end
