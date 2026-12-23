@@ -6,6 +6,16 @@ local UIManager = require("ui/uimanager")
 
 local Models = require("st_models")
 
+-- What to do about it, where there is something to do.
+local function loadFailure(kind)
+    if kind == "not_authenticated" then
+        return "This device's link to Storyteller has run out. In the Storyteller menu, choose Unlink device, then Link device."
+    elseif kind == "timeout" or kind == "network_error" then
+        return "Can't reach the Storyteller server. Check that it's on and that this device is on its network."
+    end
+    return "Failed to load Storyteller library data."
+end
+
 local Browser = {}
 
 local function asList(value)
@@ -78,16 +88,6 @@ function Browser:open()
         UIManager:show(menu)
         self:load()
     end, {owner=self,key="library"})
-end
-
--- What to do about it, where there is something to do.
-local function loadFailure(kind)
-    if kind == "not_authenticated" then
-        return "This device's link to Storyteller has run out. In the Storyteller menu, choose Unlink device, then Link device."
-    elseif kind == "timeout" or kind == "network_error" then
-        return "Can't reach the Storyteller server. Check that it's on and that this device is on its network."
-    end
-    return "Failed to load Storyteller library data."
 end
 
 function Browser:load()
