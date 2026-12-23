@@ -57,3 +57,11 @@ To see the view itself, `tests/library_server.py` is a stand-in Storyteller serv
 ```sh
 lua tests/selftest.lua
 ```
+
+## Browse books
+
+`tests/browser.lua` covers which choices in `Browse books` leave its window open, with a fake of KOReader's `Menu` that closes after every choice as the real one does. It needs only plain Lua 5.1 or LuaJIT:
+
+```sh
+lua tests/browser.lua
+```

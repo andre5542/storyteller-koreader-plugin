@@ -38,6 +38,9 @@ pull requests are not in any release.
   author, recently read, series, genre), search, status filters, and
   Storyteller's series, tags and collections for books that came from it.
   It works offline and needs no account. (1.3.0)
+- **Browse books stays open.** Choosing a row (a list, a series, a collection,
+  `Back`) closed the whole window instead of opening that list. It now stays
+  until you close it or a book opens. (1.3.2)
 
 ## Updates
 
