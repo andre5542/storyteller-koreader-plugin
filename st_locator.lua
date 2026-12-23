@@ -113,6 +113,30 @@ function Locator:apply(ui, remote)
     return true, precise, diagnostic
 end
 
+-- Where the book is open now, in KOReader's own terms, so that going back lands
+-- on the same words. The first page is no place to come back to.
+function Locator:here(ui)
+    local info = ui and ui.document and ui.document.info
+    if not info then return nil end
+    if info.has_pages then
+        local page = ui.paging and ui.paging.current_page
+        return page and page > 1 and { page = page } or nil
+    end
+    local xpointer = ui.rolling and ui.rolling.getLastProgress and ui.rolling:getLastProgress()
+    if not Models.isNonEmptyString(xpointer) or currentTotalProgress(ui) <= 0 then return nil end
+    return { xpointer = xpointer }
+end
+
+-- Opens a place that Locator:here or another device gave.
+function Locator:go(ui, place)
+    if place.xpointer then
+        return pcall(function() ui:handleEvent(Event:new("GotoXPointer", place.xpointer)) end)
+    elseif place.page then
+        return pcall(function() ui:handleEvent(Event:new("GotoPage", place.page)) end)
+    end
+    return (self:apply(ui, place))
+end
+
 function Locator:summary(locator)
     return Models.locatorSummary(locator)
 end

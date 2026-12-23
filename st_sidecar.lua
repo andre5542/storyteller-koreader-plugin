@@ -192,6 +192,20 @@ function Sidecar:setPendingPosition(filepath, payload)
     return self:writeFull(filepath, settings.data)
 end
 
+-- The place a sync left behind, for "Undo sync choice": this device's own
+-- ({ xpointer } or { page }), or another device's ({ locator, timestamp }).
+function Sidecar:setUndoPlace(filepath, place)
+    local settings = self:open(filepath)
+    if not settings then return false end
+    settings.data.undo_place = place
+    return self:writeFull(filepath, settings.data)
+end
+
+function Sidecar:undoPlace(filepath)
+    local data = filepath and self:read(filepath)
+    return type(data) == "table" and type(data.undo_place) == "table" and data.undo_place or nil
+end
+
 function Sidecar:identityFrom(config, book, format)
     local relation = Models.getAssetRelation(book, format)
     if not relation then

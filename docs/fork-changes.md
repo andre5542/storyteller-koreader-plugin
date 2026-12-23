@@ -32,6 +32,10 @@ pull requests are not in any release.
   the chapter and percentage on both sides, and when it was saved ("today at
   09:12"). A book opened on the Kindle for the first time goes straight to the
   other device's place, since there is none on the Kindle to lose.
+- **Undo sync choice** in the Storyteller menu goes back when you picked the
+  wrong place: to yours after `Use server`, to the other device's after `Keep
+  local and sync` or `Do nothing`. The place it goes to is sent like a page
+  turn. Choose it again to return. (next release)
 - **Browse books says what to do** when it can't show the library: link the
   device again when its link ran out, or check the server and the network.
 - **Book checks retry**: a one-off failure while checking that a book matches
