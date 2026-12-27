@@ -58,6 +58,14 @@ To see the view itself, `tests/library_server.py` is a stand-in Storyteller serv
 lua tests/selftest.lua
 ```
 
+## Readeck plugin installer
+
+`tests/readeck.lua` covers installing, updating and replacing the Readeck plugin, and that a failed, cut-off or damaged download changes nothing. GitHub's answers are canned; the zips and folders are real, in a temporary folder. It needs plain Lua 5.1 or LuaJIT and the `zip` and `unzip` commands:
+
+```sh
+lua tests/readeck.lua
+```
+
 ## Browse books
 
 `tests/browser.lua` covers which choices in `Browse books` leave its window open, with a fake of KOReader's `Menu` that closes after every choice as the real one does. It needs only plain Lua 5.1 or LuaJIT:

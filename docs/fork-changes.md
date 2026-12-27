@@ -61,6 +61,11 @@ pull requests are not in any release.
 - **Plugin updates** in the Storyteller menu: check now, or once a day on
   Wi-Fi. The plugin downloads the fork's newest release, keeps the old copy
   as `storyteller.koplugin.bak` and offers to restart KOReader. (1.2.0)
+- **Install the Readeck plugin** from the Storyteller menu, without a
+  computer, and update it there later. It downloads
+  [the Readeck fork](https://github.com/andre5542/readeck-koplugin), checks it,
+  keeps an older copy as `readeck.koplugin.bak` and offers to restart KOReader.
+  Readeck's settings, sign-in and articles stay. (next release)
 - Releases publish themselves on every merge to `main`, after the tests pass.
 
 ## Screenshots
