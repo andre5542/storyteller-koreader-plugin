@@ -25,6 +25,7 @@ For a better user experience, the original author recommends [their Simple UI fo
 - Add KOReader gestures or shortcuts for manual push and pull.
 - Sync highlights, notes and bookmarks between devices, when your Storyteller server supports it (see below).
 - Send reading time to Storyteller's reading and listening stats, when your server supports it (see below).
+- Install the separate [Readeck plugin](#readeck-plugin), for web articles saved on a Readeck server.
 - Use the Simple UI Storyteller page with the same Storyteller account and downloads.
 
 ## Privacy And Safety
@@ -101,6 +102,17 @@ On a Storyteller server that shows reading and listening stats, the plugin measu
 5. **Device link:** the server accepts this device's link (`/api/v2/user`), or says to link again.
 
 The test runs in the background and also saves its result, without the token, to `storyteller-selftest.txt` in KOReader's folder. It can be put on a gesture as *Test Storyteller connection*.
+
+## Readeck plugin
+
+**Storyteller > Install the Readeck plugin** downloads [this fork's Readeck plugin](https://github.com/andre5542/readeck-koplugin) from GitHub, puts it next to this one and offers to restart KOReader. Readeck then has its own menu, next to Storyteller's. It is a separate plugin with its own server and sign-in; this one only installs it.
+
+- Once it is installed, the entry reads **Readeck plugin updates**. Choose it to look for a newer copy. Nothing checks by itself.
+- An update, or replacing a copy you put there by hand, leaves Readeck's settings, sign-in and articles alone. The old copy is kept as `plugins/readeck.koplugin.bak`.
+- The download is unpacked and checked before anything is replaced. If it fails, is cut off or is damaged, nothing changes.
+- Before Readeck's first sync, turn off `Readeck > Settings > Article actions > Process completion actions when syncing`, or articles you finish are removed from the device.
+
+Readeck's plugin has no releases, so the entry installs the newest commit on its `main` branch that changed the plugin. The repository is set in `st_readeck.lua` (`Readeck.REPO`).
 
 ## Compatibility
 

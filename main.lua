@@ -21,6 +21,7 @@ local Log = require("st_log")
 local Stats = require("st_stats")
 local Sync = require("st_sync")
 local Models = require("st_models")
+local ReadeckInstaller = require("st_readeck")
 local Update = require("st_update")
 
 local Storyteller = WidgetContainer:extend{
@@ -118,6 +119,7 @@ function Storyteller:getMenuItems()
                 separator = true,
             },
             self:connectionTestMenuItem(true),
+            self:readeckMenuItem(),
             self:updateMenuItem(),
         }
     end
@@ -240,6 +242,7 @@ function Storyteller:getMenuItems()
             end,
             separator = true,
         },
+        self:readeckMenuItem(),
         self:updateMenuItem(),
     }
 end
@@ -300,6 +303,19 @@ function Storyteller:updateMenuItem()
                 end,
             },
         },
+    }
+end
+
+function Storyteller:readeckMenuItem()
+    return {
+        text_func = function()
+            return ReadeckInstaller:menuText()
+        end,
+        help_text = _("Installs or updates the Readeck plugin, which brings the web articles saved on a Readeck server to this device. It has its own menu, next to Storyteller's."),
+        keep_menu_open = true,
+        callback = function(touchmenu_instance)
+            ReadeckInstaller.open(self, touchmenu_instance)
+        end,
     }
 end
 

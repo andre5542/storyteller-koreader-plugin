@@ -27,6 +27,7 @@ local function pluginDir()
     local dir = source:match("^@(.*)/[^/]*$")
     return dir
 end
+Update.pluginDir = pluginDir
 
 local function trim(s)
     return type(s) == "string" and s:match("^%s*(.-)%s*$") or ""
@@ -122,9 +123,7 @@ end
 function Update:fetchLatest(config)
     local repo = self:repo(config)
     if not repo then return { ok = false, kind = "no_repo" } end
-    socketutil:set_timeout(socketutil.LARGE_BLOCK_TIMEOUT, socketutil.LARGE_TOTAL_TIMEOUT)
-    local result = get(string.format("%s/repos/%s/releases/latest", self:apiBase(config), repo))
-    socketutil:reset_timeout()
+    local result = Update.fetchJson(string.format("%s/repos/%s/releases/latest", self:apiBase(config), repo))
     if not result.ok then
         -- GitHub answers 404 here when the repository has no published release yet.
         if result.kind == "http_error" and result.status == 404 then
@@ -132,8 +131,7 @@ function Update:fetchLatest(config)
         end
         return result
     end
-    local ok, release = pcall(rapidjson.decode, result.body)
-    if not ok or type(release) ~= "table" then return { ok = false, kind = "bad_response" } end
+    local release = result.data
     local asset = pickAsset(release)
     if not asset then return { ok = false, kind = "no_asset", tag = release.tag_name } end
     return {
@@ -146,16 +144,31 @@ function Update:fetchLatest(config)
     }
 end
 
--- Runs in a child process.
-function Update:download(asset_url, filepath, expected_size)
+-- Runs in a child process. Reads a JSON answer from GitHub.
+function Update.fetchJson(url)
+    socketutil:set_timeout(socketutil.LARGE_BLOCK_TIMEOUT, socketutil.LARGE_TOTAL_TIMEOUT)
+    local result = get(url)
+    socketutil:reset_timeout()
+    if not result.ok then return result end
+    local ok, data = pcall(rapidjson.decode, result.body)
+    if not ok or type(data) ~= "table" then return { ok = false, kind = "bad_response" } end
+    return { ok = true, data = data }
+end
+
+-- Runs in a child process. expected_size and expected_end are optional: the
+-- length of the file, and the text its last bytes must be.
+function Update:download(asset_url, filepath, expected_size, expected_end)
     socketutil:set_timeout(socketutil.FILE_BLOCK_TIMEOUT, socketutil.FILE_TOTAL_TIMEOUT)
-    local result = get(asset_url, "application/octet-stream")
+    local result = get(asset_url, not expected_end and "application/octet-stream" or nil)
     socketutil:reset_timeout()
     if not result.ok then return result end
     if expected_size and #result.body ~= expected_size then
         return { ok = false, kind = "size_mismatch", bytes = #result.body }
     end
     if result.body:sub(1, 2) ~= "PK" then return { ok = false, kind = "not_a_zip" } end
+    if expected_end and result.body:sub(-#expected_end) ~= expected_end then
+        return { ok = false, kind = "incomplete", bytes = #result.body }
+    end
     local file, err = io.open(filepath, "wb")
     if not file then return { ok = false, kind = "storage_error", detail = err } end
     local written = file:write(result.body)
@@ -168,7 +181,8 @@ function Update:download(asset_url, filepath, expected_size)
 end
 
 local function removeTree(path)
-    local mode = lfs.attributes(path, "mode")
+    -- A link is removed itself, never what it points to.
+    local mode = lfs.symlinkattributes(path, "mode")
     if not mode then return true end
     if mode == "directory" then
         for entry in lfs.dir(path) do
@@ -178,16 +192,20 @@ local function removeTree(path)
     end
     return os.remove(path)
 end
+Update.removeTree = removeTree
 
 local function mkdirs(path)
-    local current = ""
+    -- KOReader starts plugins from a relative path on the Kindle.
+    local current = path:sub(1, 1) == "/" and "" or "."
     for part in path:gmatch("[^/]+") do
         current = current .. "/" .. part
         if not lfs.attributes(current, "mode") then lfs.mkdir(current) end
     end
 end
 
-local function extract(zip_path, dest)
+-- folder is optional: unpacks only what is inside a folder of that name, one
+-- level below the zip's top folder (how GitHub packs a repository).
+local function extract(zip_path, dest, folder)
     local has_archiver, Archiver = pcall(require, "ffi/archiver")
     if has_archiver and Archiver and Archiver.Reader then
         local arc = Archiver.Reader:new()
@@ -198,11 +216,13 @@ local function extract(zip_path, dest)
                 arc:close()
                 return false, "unsafe path in zip"
             end
-            if entry.mode == "file" then
+            local inside = path:match("^[^/]+/([^/]+)/")
+            if entry.mode == "file" and (not folder or inside == folder) then
                 mkdirs(dest .. "/" .. (path:match("^(.*)/[^/]*$") or ""))
                 if not arc:extractToPath(entry.path, dest .. "/" .. path) then
+                    local reason = tostring(arc.err) -- closing clears it
                     arc:close()
-                    return false, tostring(arc.err)
+                    return false, reason
                 end
             end
         end
@@ -211,8 +231,28 @@ local function extract(zip_path, dest)
         return err == nil, err
     end
     -- Older KOReader builds have no archiver; Kindle and Kobo ship unzip.
-    local rc = os.execute(string.format("unzip -qo %q -d %q", zip_path, dest))
+    local only = folder and string.format(" '*/%s/*'", folder) or ""
+    local rc = os.execute(string.format("unzip -qo %q%s -d %q", zip_path, only, dest))
     return rc == 0 or rc == true, "unzip failed"
+end
+Update.extract = extract
+
+-- Puts the folder fresh in the place of dir and keeps the old copy, if there
+-- is one, as dir.bak. Returns true, or false and a reason with dir unchanged.
+function Update.swapIn(fresh, dir)
+    local backup = dir .. ".bak"
+    local replaces = lfs.symlinkattributes(dir, "mode") ~= nil
+    if replaces then
+        removeTree(backup)
+        if not os.rename(dir, backup) then
+            return false, "could not move the current copy aside"
+        end
+    end
+    if not os.rename(fresh, dir) then
+        if replaces then os.rename(backup, dir) end
+        return false, "could not move the new copy in"
+    end
+    return true
 end
 
 -- Unpacks the zip and swaps it in. Returns true, or false and a reason.
@@ -231,19 +271,9 @@ function Update:install(zip_path)
         removeTree(staging)
         return false, ok and "zip does not hold " .. self.FOLDER or err
     end
-    local backup = dir .. ".bak"
-    removeTree(backup)
-    if not os.rename(dir, backup) then
-        removeTree(staging)
-        return false, "could not move the current copy aside"
-    end
-    if not os.rename(fresh, dir) then
-        os.rename(backup, dir)
-        removeTree(staging)
-        return false, "could not move the new copy in"
-    end
+    local swapped, reason = Update.swapIn(fresh, dir)
     removeTree(staging)
-    return true
+    return swapped, reason
 end
 
 function Update:shouldAutoCheck(config, now)

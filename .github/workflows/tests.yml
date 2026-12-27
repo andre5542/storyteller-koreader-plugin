@@ -36,6 +36,11 @@ jobs:
           luajit tests/selftest.lua
           lua5.1 tests/selftest.lua
 
+      - name: Readeck plugin installer (LuaJIT and Lua 5.1)
+        run: |
+          luajit tests/readeck.lua
+          lua5.1 tests/readeck.lua
+
       - name: Library view (LuaJIT and Lua 5.1)
         run: |
           luajit tests/library.lua
