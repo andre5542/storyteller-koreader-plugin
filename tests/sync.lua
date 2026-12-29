@@ -25,6 +25,7 @@ package.loaded['ui/uimanager'] = {
     show = function() end, close = function() end, nextTick = function() end,
     scheduleIn = function() end, unschedule = function() end,
 }
+package.loaded['socket'] = { gettime = os.time }
 package.loaded['gettext'] = function(text) return text end
 package.loaded['st_async'] = { cancel = function() end, current = function() return true end }
 
