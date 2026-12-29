@@ -1,0 +1,31 @@
+name: Scratch review
+on:
+  push:
+    branches: [claude/scratch-review]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq luajit lua5.1
+      - name: With the fix
+        run: |
+          for f in *.lua; do luajit -e "assert(loadfile('$f'))"; done
+          for t in annotations stats sync verify library selftest browser readeck; do luajit "tests/$t.lua" || exit 1; done
+          lua5.1 tests/sync.lua
+      - name: The new tests on main's code, one at a time
+        if: always()
+        run: |
+          git checkout origin/main -- st_sync.lua
+          python3 - <<'P'
+          s = open('tests/sync.lua').read()
+          a = "if not ok then error(name .. '\\n' .. err, 0) end"
+          assert a in s
+          s = s.replace(a, "if not ok then print('FAILED ' .. name .. ' | ' .. err:match('[^\\n]*')) return end")
+          open('tests/sync.lua', 'w').write(s)
+          P
+          luajit tests/sync.lua
