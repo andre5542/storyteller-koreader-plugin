@@ -2,7 +2,7 @@
 
 With this plugin, you read the books on your [Storyteller](https://gitlab.com/storyteller-platform/storyteller) server in [KOReader](https://github.com/koreader/koreader), and your place stays the same on all your devices.
 
-This is my fork of [xrishox's plugin](https://github.com/xrishox/Storyteller-Koreader-Plugin). It is not affiliated with the Storyteller project, so do not report its problems there. [What this fork adds](docs/fork-changes.md) lists the differences.
+This is my fork of [xrishox's plugin](https://github.com/xrishox/Storyteller-Koreader-Plugin). It is not affiliated with the Storyteller project, so do not report its problems there. [What this fork adds](docs/fork-changes.md) lists the differences. [ereader-setup](https://github.com/andre5542/ereader-setup) shows how the plugin fits with the server, the phone app, and other devices.
 
 ## What it does
 
