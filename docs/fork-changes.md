@@ -26,3 +26,9 @@ This page compares the fork with [xrishox's plugin](https://github.com/xrishox/S
 - `Test connection` finds the step that fails. (1.3.1)
 - `Install the Readeck plugin` installs and updates [the Readeck fork](https://github.com/andre5542/readeck-koplugin) without a computer. (1.3.6)
 - `Set up Readeck` takes the address from Storyteller, chooses good settings, and signs in with a password or a code. (1.3.8)
+
+## Pictures
+
+<img src="images/library.png" height="400" alt="Library: nine covers with the progress of each book" /> <img src="images/highlights.png" height="400" alt="A page of Moby-Dick with two highlights" />
+
+_`Library`, and highlights that sync, in KOReader on a computer with test books._
