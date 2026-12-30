@@ -24,6 +24,14 @@ Freshness regressions cover metadata-only scans, changed checksums/sizes/asset I
 lua tests/annotations.lua
 ```
 
+## Reading position
+
+`tests/sync.lua` covers a place that the server saved but whose reply was lost, with fakes for KOReader, the book's sync record and the server, so it needs only plain Lua 5.1 or LuaJIT:
+
+```sh
+lua tests/sync.lua
+```
+
 ## Reading time
 
 `tests/stats.lua` covers reading sessions (time per page, pauses, the outbox and sending) with fakes for KOReader, the config and the server, so it also needs only plain Lua 5.1 or LuaJIT:

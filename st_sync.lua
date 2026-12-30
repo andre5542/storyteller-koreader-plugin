@@ -28,6 +28,7 @@ local REMOTE_APPLY_SETTLE_SECONDS = 15
 local AUTO_SYNC_DEBOUNCE_SECONDS = 5
 local AUTO_SYNC_MIN_INTERVAL_SECONDS = 15
 local PROGRESS_AHEAD_THRESHOLD = 0.01
+local UNANSWERED_MAX = 8
 local REMOTE_CHECK_RETRY_DELAYS = { 0, 2, 5, 10, 20 }
 -- A transient verification failure (a dropped connection, a server error, the
 -- file changing while it was checked) usually clears in a moment: on a Kindle
@@ -171,6 +172,7 @@ function Sync:persistPendingProgress()
     local valid, sidecar = Sidecar:validate(self.filepath, self.plugin.config)
     if not valid then return end
     local payload = self:pendingPayload(sidecar)
+    payload.unanswered = #self.unanswered > 0 and self.unanswered or nil
     if not Sidecar:setPendingPosition(self.filepath, payload) then
         self.plugin.log:warn("pending_position_save_failed")
         self:storageFailure("Could not save unsent Storyteller progress. Keep KOReader open and check storage space and access.")
@@ -203,10 +205,35 @@ function Sync:comparisonPayload(sidecar)
     return self:buildPayload(sidecar, Models.nowMs())
 end
 
+-- Every place is sent through here. The server can save one whose reply never
+-- arrives (weak Wi-Fi, a timeout, the device going to sleep), so its time is
+-- kept until a later reply comes: the server's place is then known as ours.
+function Sync:sendPosition(book_uuid, payload)
+    if self.unanswered[#self.unanswered] ~= payload.timestamp then
+        self.unanswered[#self.unanswered + 1] = payload.timestamp
+    end
+    if #self.unanswered > UNANSWERED_MAX then table.remove(self.unanswered, 1) end
+    local result = self.plugin.api:savePosition(book_uuid, payload.locator, payload.timestamp)
+    if result.ok then self.unanswered = {} end
+    return result
+end
+
+function Sync:sentFromHere(payload, remote_ts)
+    if remote_ts <= 0 then return false end
+    if payload and tonumber(payload.timestamp) == remote_ts then return true end
+    for _, list in ipairs({ self.unanswered, payload and payload.unanswered or {} }) do
+        for _, timestamp in ipairs(list) do
+            if tonumber(timestamp) == remote_ts then return true end
+        end
+    end
+    return false
+end
+
 function Sync:remoteDecision(sidecar, local_payload, remote, source)
     local progress_state, progress_delta, local_progress, remote_progress = compareProgress(local_payload, remote)
     local remote_ts = Models.positionTimestamp(remote)
     local last_ts = tonumber(sidecar and sidecar.last_sync_timestamp) or 0
+    if remote_ts > last_ts and self:sentFromHere(local_payload, remote_ts) then last_ts = remote_ts end
     local decision = "local_current"
     local reason = progress_state == "same" and "same_progress" or "unknown_progress"
 
@@ -330,6 +357,7 @@ function Sync:new(plugin)
         remote_apply_block_until = 0,
         remote_apply_release_task = nil,
         last_auto_push_timestamp = 0,
+        unanswered = {},
         last_page = nil,
         generation = 0,
         waiting_owner = {},
@@ -538,7 +566,7 @@ function Sync:manualPush()
             return
         end
         self:logPositionPayload("position_push_payload", payload, { source = "manual_push" })
-        local result = self.plugin.api:savePosition(sidecar.book_uuid, payload.locator, payload.timestamp)
+        local result = self:sendPosition(sidecar.book_uuid, payload)
         close_message()
         if result.ok then
             self:unschedulePush()
@@ -787,7 +815,7 @@ function Sync:pushFreshLocal(filepath)
     end
     local payload = self:buildPayload(sidecar, Models.nowMs())
     self:logPositionPayload("position_push_payload", payload, { source = "conflict_keep_local" })
-    local result = self.plugin.api:savePosition(sidecar.book_uuid, payload.locator, payload.timestamp)
+    local result = self:sendPosition(sidecar.book_uuid, payload)
     if result.ok then
         self:unschedulePush()
         if not self:recordLocalPushSuccess(target_file, sidecar, payload) then return false end
@@ -889,7 +917,9 @@ function Sync:startAuto()
     self.last_auto_push_timestamp = 0
     self.undone = nil
     self.last_page = currentDocumentPage(self.plugin.ui)
+    self.unanswered = {}
     if hasRemotePosition(sidecar.pending_position) then
+        self.unanswered = sidecar.pending_position.unanswered or {}
         self.pending_progress_payload = sidecar.pending_position
         self.pending_progress_payload.local_revision = self.progress_revision or 0
     end
@@ -1292,7 +1322,7 @@ function Sync:pushProgressIfPossible(reason)
     end
 
     self:logPositionPayload("position_push_payload", payload, { source = "auto_push", reason = reason })
-    local result = self.plugin.api:savePosition(sidecar.book_uuid, payload.locator, payload.timestamp)
+    local result = self:sendPosition(sidecar.book_uuid, payload)
     if result.ok then
         return self:recordLocalPushSuccess(self.filepath, sidecar, payload)
     elseif result.kind == "handled_error" and result.status == 409 then

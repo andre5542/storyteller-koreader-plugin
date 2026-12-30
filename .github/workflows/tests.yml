@@ -25,6 +25,11 @@ jobs:
       - name: Highlights and bookmarks
         run: luajit tests/annotations.lua
 
+      - name: Reading position (LuaJIT and Lua 5.1)
+        run: |
+          luajit tests/sync.lua
+          lua5.1 tests/sync.lua
+
       - name: Reading time
         run: luajit tests/stats.lua
 
