@@ -12,6 +12,10 @@ This is my fork of [xrishox's plugin](https://github.com/xrishox/Storyteller-Kor
 - It shows the books on the device in a library that works offline.
 - It can install the [Readeck plugin](#readeck-plugin), for articles that you saved on the web.
 
+<img src="docs/images/library.png" height="400" alt="Library: nine covers with the progress of each book" /> <img src="docs/images/readeck-set-up.png" height="400" alt="Set up Readeck: the address, the articles folder, and the ways to sign in" />
+
+_`Library` and `Set up Readeck`, in KOReader on a computer with test books._
+
 The plugin only syncs books that it downloaded. It does not send the paths of your files. Its logs stay on the device, without sensitive information.
 
 ## Set up
