@@ -46,6 +46,11 @@ jobs:
           luajit tests/readeck.lua
           lua5.1 tests/readeck.lua
 
+      - name: Readeck setup (LuaJIT and Lua 5.1)
+        run: |
+          luajit tests/readeck_setup.lua
+          lua5.1 tests/readeck_setup.lua
+
       - name: Library view (LuaJIT and Lua 5.1)
         run: |
           luajit tests/library.lua
