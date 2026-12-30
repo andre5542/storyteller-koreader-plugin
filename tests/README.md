@@ -21,7 +21,7 @@ Freshness regressions cover metadata-only scans, changed checksums/sizes/asset I
 These tests use fakes for KOReader and the server, so you do not need a device or KOReader itself. Run them from the root of the repository:
 
 ```sh
-for test in annotations sync stats verify library selftest readeck browser; do
+for test in annotations sync stats verify library selftest readeck readeck_setup browser; do
   luajit "tests/$test.lua" || break
 done
 ```
@@ -35,6 +35,7 @@ done
 | `library.lua` | Sorts, groups, and filters in the library |
 | `selftest.lua` | The steps, the advice, and the report of `Test connection` |
 | `readeck.lua` | Installation and update of the Readeck plugin, and downloads that fail. It needs `zip` and `unzip`. |
+| `readeck_setup.lua` | The address, the sign-in, and the settings of `Set up Readeck` |
 | `browser.lua` | Which choices keep `Browse books` open |
 
 All of them except `verify.lua` also run with plain Lua 5.1.

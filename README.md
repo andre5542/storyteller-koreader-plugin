@@ -63,9 +63,16 @@ The covers come from KOReader's `Cover browser` plugin, which is on by default. 
 
 ## Readeck plugin
 
-`Install the Readeck plugin` downloads [my fork of the Readeck plugin](https://github.com/andre5542/readeck-koplugin), which has its own menu, server, and sign-in. Later, the same entry updates it and keeps its settings and articles. If a download fails, nothing changes.
+`Install the Readeck plugin` downloads [my fork of the Readeck plugin](https://github.com/andre5542/readeck-koplugin), which has its own menu. Later, the same entry updates it and keeps its settings and articles. If a download fails, nothing changes.
 
-Before the first sync, turn off `Readeck > Settings > Article actions > Process completion actions when syncing`. If you leave it on, the plugin removes the articles that you finish from the device. The [setup guide](https://github.com/andre5542/ereader-setup/blob/main/docs/readeck.md#4-kindle) has the other steps.
+`Set up Readeck` then does the setup on one screen. It starts with the address of your Storyteller server on Readeck's port, 8000. Tap a line to change it.
+
+- `Sign in` asks for your Readeck password. The plugin sends it only to that address and does not save it.
+- `Use a code` shows a code that you approve on your phone. If your account has two-step sign-in, you must use this one.
+
+Nothing is saved until you sign in or choose `Save without signing in`. If Readeck is already set up, this only changes the address and the sign-in.
+
+If you set up Readeck in its own menu instead, first turn off `Readeck > Settings > Article actions > Process completion actions when syncing`. If you leave it on, the plugin removes the articles that you finish from the device. The [setup guide](https://github.com/andre5542/ereader-setup/blob/main/docs/readeck.md#4-kindle) has the other steps.
 
 ## Updates
 

@@ -8,6 +8,7 @@
 -- folder, checked, then swapped in. An older copy is kept as
 -- "readeck.koplugin.bak". Readeck keeps its settings and sign-in in KOReader's
 -- settings folder and the articles elsewhere, so none of them are touched.
+-- st_readeck_setup.lua fills those settings in, when the user asks for it.
 
 local lfs = require("libs/libkoreader-lfs")
 local Update = require("st_update")
@@ -191,19 +192,22 @@ function Readeck.question(installed, latest)
     return "A newer Readeck plugin is available. Update now? " .. from .. keeps, "Update"
 end
 
-function Readeck.doneText(was_installed)
-    if was_installed then
-        return "The Readeck plugin is updated. Restart KOReader now to start using it?"
+Readeck.SETUP_QUESTION = "The Readeck plugin is installed. Set it up now?\n\n"
+    .. "It needs your server's address and your sign-in. The address is filled in from Storyteller's."
+
+-- keeps_settings: an update, or an install over settings that were there.
+function Readeck.doneText(keeps_settings)
+    if keeps_settings then
+        return "The Readeck plugin is ready. Restart KOReader now to start using it?"
     end
     return "The Readeck plugin is installed. Restart KOReader now to start using it?\n\n"
-        .. "It will be in the same menu as Storyteller. Before the first sync, turn off "
-        .. "Readeck > Settings > Article actions > Process completion actions when syncing. "
-        .. "Otherwise articles you finish are removed from this device."
+        .. "To set it up later, choose Storyteller > Set up Readeck. Set it up there rather than in its own menu, "
+        .. "where a sync removes the articles you finished unless you turn that off."
 end
 
 -- Screen ---------------------------------------------------------------------
 
-local function askRestart(text)
+function Readeck.askRestart(text)
     local ConfirmBox = require("ui/widget/confirmbox")
     local UIManager = require("ui/uimanager")
     UIManager:show(ConfirmBox:new{
@@ -214,12 +218,18 @@ local function askRestart(text)
     })
 end
 
-local function show(text)
+-- After a setup that was put off or cancelled, a new copy still needs one.
+function Readeck.offerRestart()
+    if not Readeck.restart_needed then return end
+    Readeck.askRestart(Readeck.doneText(require("st_readeck_setup").current().configured))
+end
+
+function Readeck.show(text)
     local InfoMessage = require("ui/widget/infomessage")
     require("ui/uimanager"):show(InfoMessage:new{ text = text })
 end
 
-local function busy(Async, text)
+function Readeck.busy(Async, text)
     local InfoMessage = require("ui/widget/infomessage")
     local message = InfoMessage:new{ text = text }
     require("ui/uimanager"):show(message)
@@ -236,7 +246,7 @@ end
 -- plugin is the Storyteller plugin instance, menu the open menu, if any.
 function Readeck.open(plugin, menu)
     if Readeck.restart_needed then
-        askRestart("The Readeck plugin is ready. Restart KOReader now to start using it?")
+        Readeck.askRestart("The Readeck plugin is ready. Restart KOReader now to start using it?")
         return
     end
     local Async = require("st_async")
@@ -245,17 +255,17 @@ function Readeck.open(plugin, menu)
     -- fails with a message instead of doing nothing.
     NetworkMgr:runWhenConnected(function()
         Async:run(plugin, "readeck_check", nil, function()
-            local close = busy(Async, "Checking for the Readeck plugin…")
+            local close = Readeck.busy(Async, "Checking for the Readeck plugin…")
             local latest = Async:await(function() return Readeck:fetchLatest(plugin.config) end, 60)
             close()
             if not latest or not latest.ok then
-                show(Readeck.errorText(latest))
+                Readeck.show(Readeck.errorText(latest))
                 return
             end
             local installed = Readeck:installed()
             local text, action = Readeck.question(installed, latest)
             if not text then
-                show(string.format("The Readeck plugin is up to date (version %s).", installed.version))
+                Readeck.show(string.format("The Readeck plugin is up to date (version %s).", installed.version))
                 return
             end
             local ConfirmBox = require("ui/widget/confirmbox")
@@ -272,7 +282,7 @@ function Readeck.install(plugin, latest, menu)
     local Async = require("st_async")
     local DataStorage = require("datastorage")
     Async:run(plugin, "readeck_install", nil, function()
-        local close = busy(Async, "Downloading the Readeck plugin…")
+        local close = Readeck.busy(Async, "Downloading the Readeck plugin…")
         local zip_path = DataStorage:getDataDir() .. "/readeck-install.zip"
         local was_installed = Readeck:installed() ~= nil
         local result = Async:await(function() return Readeck:prepare(latest, zip_path) end, 300)
@@ -280,18 +290,31 @@ function Readeck.install(plugin, latest, menu)
         if not result or not result.ok then
             Readeck:cleanUp(zip_path)
             plugin.log:warn("readeck_install_failed", { reason = tostring(result and (result.detail or result.kind)) })
-            show(Readeck.errorText(result))
+            Readeck.show(Readeck.errorText(result))
             return
         end
         local ok, err = Readeck:finish(result.fresh)
         if not ok then
             plugin.log:warn("readeck_install_failed", { reason = tostring(err) })
-            show("The Readeck plugin could not be installed: " .. tostring(err) .. ".\n\nNothing was changed.")
+            Readeck.show("The Readeck plugin could not be installed: " .. tostring(err) .. ".\n\nNothing was changed.")
             return
         end
         plugin.log:info("readeck_installed", { version = latest.commit })
         refreshMenu(menu)
-        askRestart(Readeck.doneText(was_installed))
+        -- Settings can be there without the plugin, from an earlier copy.
+        local Setup = require("st_readeck_setup")
+        if was_installed or Setup.current().configured then
+            Readeck.askRestart(Readeck.doneText(true))
+            return
+        end
+        local ConfirmBox = require("ui/widget/confirmbox")
+        require("ui/uimanager"):show(ConfirmBox:new{
+            text = Readeck.SETUP_QUESTION,
+            ok_text = "Set up",
+            cancel_text = "Later",
+            ok_callback = function() Setup.open(plugin) end,
+            cancel_callback = Readeck.offerRestart,
+        })
     end)
 end
 
