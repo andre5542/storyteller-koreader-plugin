@@ -74,6 +74,14 @@ lua tests/selftest.lua
 lua tests/readeck.lua
 ```
 
+## Readeck setup
+
+`tests/readeck_setup.lua` covers filling in the Readeck plugin's settings: the address taken from Storyteller's, signing in with a password or a code, what is saved, and that other settings, a refused sign-in or a full disk change nothing. Readeck, KOReader's settings files and folders are small fakes. It needs only plain Lua 5.1 or LuaJIT:
+
+```sh
+lua tests/readeck_setup.lua
+```
+
 ## Browse books
 
 `tests/browser.lua` covers which choices in `Browse books` leave its window open, with a fake of KOReader's `Menu` that closes after every choice as the real one does. It needs only plain Lua 5.1 or LuaJIT:

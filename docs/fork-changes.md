@@ -66,6 +66,9 @@ pull requests are not in any release.
   [the Readeck fork](https://github.com/andre5542/readeck-koplugin), checks it,
   keeps an older copy as `readeck.koplugin.bak` and offers to restart KOReader.
   Readeck's settings, sign-in and articles stay. (next release)
+- **Set up Readeck** from the Storyteller menu: it takes the address from
+  Storyteller's, shows every setting before it saves, and signs in with a
+  password (not saved) or a code. (next release)
 - Releases publish themselves on every merge to `main`, after the tests pass.
 
 ## Screenshots

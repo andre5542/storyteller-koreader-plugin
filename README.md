@@ -105,12 +105,26 @@ The test runs in the background and also saves its result, without the token, to
 
 ## Readeck plugin
 
-**Storyteller > Install the Readeck plugin** downloads [this fork's Readeck plugin](https://github.com/andre5542/readeck-koplugin) from GitHub, puts it next to this one and offers to restart KOReader. Readeck then has its own menu, next to Storyteller's. It is a separate plugin with its own server and sign-in; this one only installs it.
+**Storyteller > Install the Readeck plugin** downloads [this fork's Readeck plugin](https://github.com/andre5542/readeck-koplugin) from GitHub, puts it next to this one and offers to set it up. After a restart, Readeck has its own menu, next to Storyteller's. It is a separate plugin with its own server and sign-in.
 
 - Once it is installed, the entry reads **Readeck plugin updates**. Choose it to look for a newer copy. Nothing checks by itself.
 - An update, or replacing a copy you put there by hand, leaves Readeck's settings, sign-in and articles alone. The old copy is kept as `plugins/readeck.koplugin.bak`.
 - The download is unpacked and checked before anything is replaced. If it fails, is cut off or is damaged, nothing changes.
-- Before Readeck's first sync, turn off `Readeck > Settings > Article actions > Process completion actions when syncing`, or articles you finish are removed from the device.
+
+**Storyteller > Set up Readeck** fills in that plugin's settings and signs it in. One screen shows every value, and a tap changes it:
+
+| Line | Starts as |
+| --- | --- |
+| Address | Storyteller's machine, on Readeck's port 8000. The screen says whether a Readeck answers there |
+| Articles folder | `Readeck` in the home folder |
+| Finished articles | Stay on this device. In Readeck's own menu, a sync removes them by default |
+| Reading progress | Synced with Readeck |
+
+- **Sign in** asks for your Readeck username and password. The username starts as Storyteller's. The password goes only to that address and is not saved: the plugin uses it to approve its own sign-in code and keeps the token it gets.
+- **Use a code** needs no password here: approve the code on your phone or computer. Two-step sign-in in Readeck always uses the code.
+- **Nothing is saved** until you sign in or choose **Save without signing in**.
+- **If Readeck is already set up**, it asks first, and changes only the address and the sign-in.
+- If you set Readeck up in its own menu instead, first turn off `Readeck > Settings > Article actions > Process completion actions when syncing`, or articles you finish are removed from the device.
 
 Readeck's plugin has no releases, so the entry installs the newest commit on its `main` branch that changed the plugin. The repository is set in `st_readeck.lua` (`Readeck.REPO`).
 

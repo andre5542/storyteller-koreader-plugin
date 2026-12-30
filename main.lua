@@ -120,6 +120,7 @@ function Storyteller:getMenuItems()
             },
             self:connectionTestMenuItem(true),
             self:readeckMenuItem(),
+            self:readeckSetupMenuItem(),
             self:updateMenuItem(),
         }
     end
@@ -243,6 +244,7 @@ function Storyteller:getMenuItems()
             separator = true,
         },
         self:readeckMenuItem(),
+        self:readeckSetupMenuItem(),
         self:updateMenuItem(),
     }
 end
@@ -315,6 +317,18 @@ function Storyteller:readeckMenuItem()
         keep_menu_open = true,
         callback = function(touchmenu_instance)
             ReadeckInstaller.open(self, touchmenu_instance)
+        end,
+    }
+end
+
+function Storyteller:readeckSetupMenuItem()
+    return {
+        text = _("Set up Readeck"),
+        help_text = _("Fills in the Readeck plugin's server address, starting from Storyteller's, and signs it in. Shows everything before it saves."),
+        enabled_func = function() return ReadeckInstaller:installed() ~= nil end,
+        select_enabled_func = function() return ReadeckInstaller:installed() ~= nil end,
+        callback = function()
+            require("st_readeck_setup").open(self)
         end,
     }
 end
