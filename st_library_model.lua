@@ -255,9 +255,11 @@ local LOCAL_STATUS = {
 --   series_index, keywords, language from the book itself), status and
 --   percent (KOReader's own progress, status "new" if never opened),
 --   last_open (seconds, from History), and for books downloaded from
---   Storyteller, server (the server's book) and format.
--- Storyteller's details win for names, series and tags; this device's
--- progress wins over the server's once the book has been opened here.
+--   Storyteller, server (the server's book), format and synced (ms, the
+--   time of the last place this device sent, took or still has to send).
+-- Storyteller's details win for names, series and tags. Once the book has
+-- been opened here, this device's progress wins, unless another device
+-- saved a later place that this one has not taken yet.
 function LibraryModel.localEntry(record)
     local entry
     if type(record.server) == "table" then
@@ -308,7 +310,9 @@ function LibraryModel.localEntry(record)
     local opened = record.status ~= nil and record.status ~= "new"
     if opened then
         entry.status = LOCAL_STATUS[record.status] or "reading"
-        if tonumber(record.percent) then
+        local seen = math.max(tonumber(record.synced) or 0, (tonumber(record.last_open) or 0) * 1000)
+        local elsewhere = entry.progress and entry.status ~= "read" and (entry.read_ts or 0) > seen
+        if tonumber(record.percent) and not elsewhere then
             local value = tonumber(record.percent)
             entry.progress = value < 0 and 0 or (value > 1 and 1 or value)
         end
