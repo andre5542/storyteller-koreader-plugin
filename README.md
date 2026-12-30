@@ -2,7 +2,7 @@
 
 With this plugin, you read the books on your [Storyteller](https://gitlab.com/storyteller-platform/storyteller) server in [KOReader](https://github.com/koreader/koreader), and your place stays the same on all your devices.
 
-This is my fork of [xrishox's plugin](https://github.com/xrishox/Storyteller-Koreader-Plugin). It is not affiliated with the Storyteller project, so do not report its problems there. [What this fork adds](docs/fork-changes.md) lists the differences.
+This is my fork of [xrishox's plugin](https://github.com/xrishox/Storyteller-Koreader-Plugin). It is not affiliated with the Storyteller project, so do not report its problems there. [What this fork adds](docs/fork-changes.md) lists the differences. [ereader-setup](https://github.com/andre5542/ereader-setup) shows how the plugin fits with the server, the phone app, and other devices.
 
 ## What it does
 
@@ -11,6 +11,10 @@ This is my fork of [xrishox's plugin](https://github.com/xrishox/Storyteller-Kor
 - It syncs highlights, notes, and bookmarks, and sends your reading time. For these, you need [my fork of the server](https://github.com/andre5542/storyteller).
 - It shows the books on the device in a library that works offline.
 - It can install the [Readeck plugin](#readeck-plugin), for articles that you saved on the web.
+
+<img src="docs/images/library.png" height="400" alt="Library: nine covers with the progress of each book" /> <img src="docs/images/readeck-set-up.png" height="400" alt="Set up Readeck: the address, the articles folder, and the ways to sign in" />
+
+_`Library` and `Set up Readeck`, in KOReader on a computer with test books._
 
 The plugin only syncs books that it downloaded. It does not send the paths of your files. Its logs stay on the device, without sensitive information.
 
