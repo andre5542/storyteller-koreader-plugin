@@ -152,10 +152,11 @@ local local_books = {
             keywords = { 'Fantasy', 'Classics' } },
         status = 'complete', percent = 1, last_open = 50 },
     LM.localEntry{ path = '/books/notes.pdf', filename = 'notes.pdf', mtime = 3000, status = 'new' },
-    -- Downloaded from Storyteller: the server's names win, this device's progress wins.
+    -- Downloaded from Storyteller: the server's names win. Its place came from here.
     LM.localEntry{ path = '/books/Dune Messiah [r].epub', filename = 'Dune Messiah [r].epub', mtime = 1000,
         meta = { title = 'Dune messiah (local copy)', authors = { 'F. Herbert' } },
-        server = BOOKS[2], format = 'readaloud', status = 'reading', percent = 0.9, last_open = 3 },
+        server = BOOKS[2], format = 'readaloud', status = 'reading', percent = 0.9, last_open = 3,
+        synced = 5000 },
     LM.remoteEntry(BOOKS[3]),
 }
 
@@ -185,6 +186,22 @@ test('a Storyteller download keeps the server\'s details and this device\'s prog
     eq(messiah.created, 1000, 'date added is when the file arrived')
     eq(messiah.read_ts, 5000, 'the server read it later than this device')
     eq(messiah.path, '/books/Dune Messiah [r].epub')
+end)
+
+test('a later place from another device shows, until this one has it', function()
+    local function progress(fields)
+        local record = { path = 'p', server = BOOKS[2], format = 'ebook', status = 'reading', percent = 0.2 }
+        for k, v in pairs(fields) do record[k] = v end
+        return LM.localEntry(record).progress
+    end
+    -- The server's place is 42.3%, saved at 5000 ms.
+    eq(progress{ synced = 2000, last_open = 3 }, 0.423, 'read further on the phone')
+    eq(progress{}, 0.423, 'never synced here')
+    eq(progress{ synced = 5000, last_open = 3 }, 0.2, 'the place was sent from here, or taken')
+    eq(progress{ synced = 6000, last_open = 3 }, 0.2, 'read here since, not sent yet')
+    eq(progress{ synced = 2000, last_open = 6 }, 0.2, 'opened here since, without a sync')
+    eq(progress{ synced = 2000, status = 'complete', percent = 1 }, 1, 'finished here')
+    eq(progress{ synced = 2000, server = BOOKS[3] }, 0.2, 'no place on the server')
 end)
 
 test('books not on the device show only when asked for', function()

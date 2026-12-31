@@ -829,6 +829,8 @@ function Library:loadEntries()
                 and sidecar.server_url == server_url and sidecar.user_id == user_id then
             record.format = sidecar.format
             record.server = by_uuid[sidecar.book_uuid]
+            local pending = type(sidecar.pending_position) == "table" and sidecar.pending_position.timestamp
+            record.synced = math.max(tonumber(sidecar.last_sync_timestamp) or 0, tonumber(pending) or 0)
             local_uuids[sidecar.book_uuid] = true
         end
         local okentry, entry = pcall(LibraryModel.localEntry, record)

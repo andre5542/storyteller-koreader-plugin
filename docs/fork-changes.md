@@ -17,6 +17,7 @@ This page compares the fork with [xrishox's plugin](https://github.com/xrishox/S
 ## Library
 
 - `Library` shows the books on the device, offline, with covers, sorts, search, and filters. (1.3.0)
+- `Library` shows the later place if you read on another device, such as the phone. Before, it showed the place where this device stopped. (1.3.11)
 - `Browse books` stays open when you choose a list. Upstream closes it. (1.3.2)
 - If `Browse books` cannot show the library, it says what to do. (1.3.4)
 
